@@ -30,3 +30,11 @@ Validation and publication evidence will be recorded below. User testing covers 
 - Final artifact: `build/release-1.23/artifacts/Timestamps-and-Summaries-for-YT.zip`. The identical upload copy remains in `/private/tmp/yts-release-1.23-20261129/artifacts/`.
 - Release host locations were unregistered before returning to Debug testing. The invalid Documents export was removed. No Release host was launched.
 - App Store drafts and the unrelated benchmark newline edit are excluded from the release commit.
+
+## Publication
+
+Published [GitHub release 1.23](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.23) from annotated tag `v1.23`, source commit `7e6e4e0b2a14f5707e82c5e62e9445cf346a6dfb`. The release is public, marked latest, and includes the notarized ZIP plus `SHA256SUMS`. The uploaded ZIP was downloaded again and its SHA-256 and embedded version matched the original. The stable latest-release download URL returned the current package.
+
+The release tag and package were published before pushing the new model catalog and website to `main`. No App Store upload or submission was made.
+
+GitHub Pages deployed the release commit successfully. Live HTTP verification passed for Home, Support, Privacy, Terms, all navigation links, canonical URLs, image/style assets, current 1.23 version labels, release-note/download links, and the four legacy root-site redirects. The root-site repository already matches generated redirects and required no commit. No website redesign was made.
