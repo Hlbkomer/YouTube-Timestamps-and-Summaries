@@ -4,7 +4,7 @@ A Safari extension for YouTube chapters and summaries.
 
 Use YouTube’s chapters or generate them from the transcript. Click a chapter to jump to that point in the video. Read the summary beside YouTube’s Transcript tab.
 
-[Download version 1.2](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip) · [Release notes](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.2) · [Website](https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/)
+[Download version 1.23](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip) · [Release notes](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.23) · [Website](https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/)
 
 ![Chapters in YouTube’s video panel, with example content](docs/readme-assets/youtube-sidebar.png)
 

@@ -21,7 +21,8 @@ struct ProviderPromptComparisonTests {
         var model: String {
             switch self {
             case .chatGPT:
-                return GenerationSettings.chatGPTSolModelID
+                // Preserve the model used by the historical comparison runs.
+                return "gpt-6.1-sol"
             case .grok:
                 return GenerationSettings.defaultGrokModelID
             }
@@ -162,7 +163,7 @@ struct ProviderPromptComparisonTests {
         guard ProcessInfo.processInfo.environment["YTS_CHATGPT_MODEL_SMOKE"] == "1" else {
             return
         }
-        let model = GenerationSettings.chatGPTSolModelID
+        let model = GenerationSettings.chatGPT62SolModelID
         let token = try await CodexAuthService().accessToken()
         let transcript = """
         [00:00] Today we are growing basil from seed on a sunny windowsill.

@@ -56,6 +56,8 @@ This produces:
 - an exported `.app`
 - a zipped release artifact containing the `.app` and an `Applications` shortcut, ready for release uploads
 
+If exporting under a cloud-managed Documents folder adds Finder metadata and fails strict signature verification, use `BUILD_ROOT=/private/tmp/yts-release-VERSION` for final packaging. Keep the release artifact outside that folder until upload.
+
 Default output location:
 
 ```text

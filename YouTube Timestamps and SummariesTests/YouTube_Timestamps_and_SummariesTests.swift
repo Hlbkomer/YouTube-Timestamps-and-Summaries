@@ -65,12 +65,12 @@ struct YouTube_Timestamps_and_SummariesTests {
             GenerationSettings.orderedSummaryModelOptions(
                 providerModels: [
                     ["id": "gpt-6-luna", "label": "GPT-6 Luna"],
-                    ["id": "gpt-6.1-sol", "label": "GPT-6.1 Sol"],
+                    ["id": "gpt-6.2-sol", "label": "GPT-6.2 Sol"],
                 ],
                 appleModels: GenerationSettings.appleIntelligenceSummaryModelOptions
             ).compactMap { $0["id"] } == [
                 GenerationSettings.appleIntelligenceModelID,
-                "gpt-6.1-sol",
+                "gpt-6.2-sol",
                 "gpt-6-luna",
             ]
         )
@@ -348,9 +348,9 @@ struct YouTube_Timestamps_and_SummariesTests {
             ) == GenerationSettings.chatGPTLunaModelID)
         }
         #expect(GenerationSettings.normalizedModelID(
-            " GPT-6.1-Sol ",
+            " GPT-6.2-Sol ",
             providerID: GenerationSettings.chatGPTProviderID
-        ) == GenerationSettings.chatGPTSolModelID)
+        ) == GenerationSettings.chatGPT62SolModelID)
         let retiredSettings = GenerationSettings(
             providerID: GenerationSettings.chatGPTProviderID,
             modelID: "gpt-5.5",
@@ -393,25 +393,26 @@ struct YouTube_Timestamps_and_SummariesTests {
         }
         #expect(GenerationSettings.supportedModelIDs(
             for: GenerationSettings.chatGPTProviderID
-        ).contains(GenerationSettings.chatGPTSolModelID))
+        ).contains(GenerationSettings.chatGPT62SolModelID))
         #expect(GenerationSettings.modelOptions(
             for: GenerationSettings.chatGPTProviderID
         ) == [
-            ["id": "gpt-6.1-sol", "label": "GPT-6.1 Sol"],
+            ["id": "gpt-6.2-sol", "label": "GPT-6.2 Sol"],
+            ["id": "gpt-6.1-terra", "label": "GPT-6.1 Terra"],
             ["id": "gpt-6-luna", "label": "GPT-6 Luna"],
         ])
         let supportedChatGPTIDs = GenerationSettings.supportedModelIDs(
             for: GenerationSettings.chatGPTProviderID
         )
-        #expect(supportedChatGPTIDs == ["gpt-6.1-sol", "gpt-6-luna"])
+        #expect(supportedChatGPTIDs == ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"])
         #expect(!supportedChatGPTIDs.contains("gpt-6-astra"))
         let independentSettings = GenerationSettings(
             providerID: GenerationSettings.chatGPTProviderID,
-            modelID: GenerationSettings.chatGPTSolModelID,
+            modelID: GenerationSettings.chatGPT62SolModelID,
             summaryEngine: GenerationSettings.defaultSummaryEngine,
             summaryModelID: GenerationSettings.chatGPTLunaModelID
         )
-        #expect(independentSettings.modelID == "gpt-6.1-sol")
+        #expect(independentSettings.modelID == "gpt-6.2-sol")
         #expect(independentSettings.summaryModelID == "gpt-6-luna")
         #expect(GenerationSettings.supportedModelIDs(
             for: GenerationSettings.grokProviderID
@@ -434,7 +435,7 @@ struct YouTube_Timestamps_and_SummariesTests {
         )
     }
 
-    @Test func modelOptionsSortHigherVersionsBeforeLowerVersions() throws {
+    @Test func modelOptionsUseCuratedCostsAndVersionFallback() throws {
         let grokOptions = GenerationSettings.sortedModelOptions([
             ["id": "grok-4.3", "label": "Grok 4.3"],
             ["id": "grok-4.5", "label": "Grok 4.5"],
@@ -452,12 +453,27 @@ struct YouTube_Timestamps_and_SummariesTests {
 
         let chatGPTOptions = GenerationSettings.sortedModelOptions([
             ["id": "gpt-6-luna", "label": "GPT-6 Luna"],
-            ["id": "gpt-6.1-sol", "label": "GPT-6.1 Sol"],
+            ["id": "gpt-6.1-terra", "label": "GPT-6.1 Terra"],
+            ["id": "gpt-6.2-sol", "label": "GPT-6.2 Sol"],
         ])
-        #expect(chatGPTOptions.compactMap { $0["id"] } == [
-            "gpt-6.1-sol",
+        let expectedChatGPTOrder = [
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
             "gpt-6-luna",
-        ])
+        ]
+        #expect(chatGPTOptions.compactMap { $0["id"] } == expectedChatGPTOrder)
+        #expect(GenerationSettings.orderedSummaryModelOptions(
+            providerModels: Array(chatGPTOptions.reversed()),
+            appleModels: GenerationSettings.appleIntelligenceSummaryModelOptions
+        ).compactMap { $0["id"] } == ["appleIntelligence"] + expectedChatGPTOrder)
+        for model in expectedChatGPTOrder {
+            let settings = GenerationSettings(
+                providerID: GenerationSettings.chatGPTProviderID, modelID: model,
+                summaryEngine: "selectedModel", summaryModelID: model
+            )
+            #expect(settings.modelID == model)
+            #expect(settings.summaryModelID == model)
+        }
     }
 
     @Test func grok45Through47AlwaysUseLowReasoning() {
@@ -522,7 +538,7 @@ struct YouTube_Timestamps_and_SummariesTests {
         )
     }
 
-    @Test func chatGPTLunaAndSolAlwaysUseLowReasoning() {
+    @Test func curatedChatGPTModelsAlwaysUseLowReasoning() {
         // Never send `none` (Sol rejects it) or sampling parameters.
         #expect(
             GenerationSettings.chatGPTReasoningRequestValue(
@@ -531,9 +547,12 @@ struct YouTube_Timestamps_and_SummariesTests {
         )
         #expect(
             GenerationSettings.chatGPTReasoningRequestValue(
-                for: GenerationSettings.chatGPTSolModelID
+                for: GenerationSettings.chatGPT62SolModelID
             ) == ["effort": "low"]
         )
+        for model in [GenerationSettings.chatGPTTerraModelID] {
+            #expect(GenerationSettings.chatGPTReasoningRequestValue(for: model) == ["effort": "low"])
+        }
         // Retired IDs normalize to Luna and therefore also use low reasoning.
         #expect(
             GenerationSettings.chatGPTReasoningRequestValue(
@@ -566,7 +585,8 @@ struct YouTube_Timestamps_and_SummariesTests {
             })
             if providerID == GenerationSettings.chatGPTProviderID {
                 #expect(Set(ids) == [
-                    GenerationSettings.chatGPTSolModelID,
+                    GenerationSettings.chatGPT62SolModelID,
+                    GenerationSettings.chatGPTTerraModelID,
                     GenerationSettings.chatGPTLunaModelID,
                 ])
                 let excludedIDs = Set(provider["excludedModelIDs"] as? [String] ?? [])

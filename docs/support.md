@@ -7,7 +7,7 @@ title: Support
 
 For help with Timestamps & Summaries for YT, email [hlbkomer@gmail.com](mailto:hlbkomer@gmail.com) or [open a GitHub issue](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/issues).
 
-Current release: [version 1.2](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.2).
+Current release: [version {{ site.release_version }}](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v{{ site.release_version }}).
 
 ## Setup
 

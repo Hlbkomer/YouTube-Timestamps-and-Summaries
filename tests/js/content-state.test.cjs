@@ -27,7 +27,7 @@ test("failed status refresh preserves the last valid capabilities and settings",
         providerError: "",
         settings: {
             providerID: "openaiCodex",
-            modelID: "gpt-6.1-sol",
+            modelID: "gpt-6.2-sol",
             summaryEngine: "selectedModel",
         },
     };

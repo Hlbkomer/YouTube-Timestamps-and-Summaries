@@ -12,8 +12,8 @@ home: true
       <h1>Better YouTube Chapters</h1>
       <p class="yts-lede">Add chapters and summaries to YouTube’s <em>In this video</em> panel. Click a chapter to jump to that part of the video, or read the summary alongside the transcript.</p>
       <div class="yts-actions">
-        <a class="yts-button yts-button-primary" href="https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip">Download version 1.2</a>
-        <a class="yts-button" href="https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.2">What’s new</a>
+        <a class="yts-button yts-button-primary" href="https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip">Download version {{ site.release_version }}</a>
+        <a class="yts-button" href="https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v{{ site.release_version }}">What’s new</a>
       </div>
     </div>
     <figure class="yts-hero-art">

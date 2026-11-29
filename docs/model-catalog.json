@@ -1,12 +1,16 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-03",
+  "updatedAt": "2026-11-29",
   "providers": {
     "openaiCodex": {
       "models": [
         {
-          "id": "gpt-6.1-sol",
-          "label": "GPT-6.1 Sol"
+          "id": "gpt-6.2-sol",
+          "label": "GPT-6.2 Sol"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "label": "GPT-6.1 Terra"
         },
         {
           "id": "gpt-6-luna",
@@ -14,6 +18,7 @@
         }
       ],
       "excludedModelIDs": [
+        "gpt-6.1-sol",
         "gpt-6-astra",
         "gpt-5.6",
         "gpt-5.6-sol",

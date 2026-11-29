@@ -16,13 +16,15 @@ nonisolated struct GenerationSettings {
     static let chatGPTProviderID = "openaiCodex"
     static let grokProviderID = "xaiOAuth"
     static let geminiProviderID = "googleGemini"
-    static let defaultGeminiModelID = "gemini-flash-latest"
-    static let geminiFlashLiteModelID = "gemini-3.5-flash-lite"
-    static let geminiArgonModelID = "gemini-4-argon"
+    static let geminiHydrogenModelID = "gemini-4-hydrogen"
+    static let defaultGeminiModelID = geminiHydrogenModelID
+    static let geminiFlashModelID = "gemini-flash-latest"
+    static let geminiNeonModelID = "gemini-4-neon"
     static let geminiThinkingLevel = "LOW"
     private static let legacyGrokBuildProviderID = "grokBuild"
     private static let legacyGrokBuildModelID = "grok-build-0.1"
-    static let chatGPTSolModelID = "gpt-6.1-sol"
+    static let chatGPT62SolModelID = "gpt-6.2-sol"
+    static let chatGPTTerraModelID = "gpt-6.1-terra"
     static let chatGPTLunaModelID = "gpt-6-luna"
     static let grok45ModelID = "grok-4.5"
     static let grok46ModelID = "grok-4.6"
@@ -181,9 +183,11 @@ nonisolated struct GenerationSettings {
         switch normalizedProviderID(providerID) {
         case geminiProviderID:
             return [
-                ["id": geminiArgonModelID, "label": "Gemini 4 Argon"],
-                ["id": defaultGeminiModelID, "label": "Gemini Flash (latest)"],
-                ["id": geminiFlashLiteModelID, "label": "Gemini 3.5 Flash-Lite"],
+                // Descending standard API cost. Keep Hydrogen ahead of
+                // Flash latest when their token prices become equal.
+                ["id": geminiNeonModelID, "label": "Gemini 4 Neon"],
+                ["id": geminiHydrogenModelID, "label": "Gemini 4 Hydrogen"],
+                ["id": geminiFlashModelID, "label": "Gemini Flash (latest)"],
             ]
         case grokProviderID:
             return [
@@ -207,8 +211,12 @@ nonisolated struct GenerationSettings {
         default:
             return [
                 [
-                    "id": chatGPTSolModelID,
-                    "label": "GPT-6.1 Sol",
+                    "id": chatGPT62SolModelID,
+                    "label": "GPT-6.2 Sol",
+                ],
+                [
+                    "id": chatGPTTerraModelID,
+                    "label": "GPT-6.1 Terra",
                 ],
                 [
                     "id": chatGPTLunaModelID,
@@ -219,15 +227,20 @@ nonisolated struct GenerationSettings {
     }
 
     static func sortedModelOptions(_ options: [[String: String]]) -> [[String: String]] {
-        let geminiOrder = modelOptions(for: geminiProviderID).compactMap { $0["id"] }
+        // Callers pass one provider's models. Curated order reflects standard
+        // API cost, with newer models first when their rates are equal.
+        let costOrder = (modelOptions(for: chatGPTProviderID)
+            + modelOptions(for: geminiProviderID)).compactMap { $0["id"] }
         return options.enumerated()
             .sorted { lhs, rhs in
-                // Flash latest has no numeric version. Use the curated Gemini
-                // order so it stays between Argon and the older Lite generation.
-                if let lhsIndex = geminiOrder.firstIndex(of: lhs.element["id"] ?? ""),
-                   let rhsIndex = geminiOrder.firstIndex(of: rhs.element["id"] ?? "") {
+                let lhsIndex = costOrder.firstIndex(of: lhs.element["id"] ?? "")
+                let rhsIndex = costOrder.firstIndex(of: rhs.element["id"] ?? "")
+                if let lhsIndex, let rhsIndex {
                     return lhsIndex < rhsIndex
                 }
+                // Unpriced catalog additions follow the curated cost order.
+                if lhsIndex != nil { return true }
+                if rhsIndex != nil { return false }
                 let lhsVersion = modelVersionComponents(lhs.element["id"] ?? "")
                 let rhsVersion = modelVersionComponents(rhs.element["id"] ?? "")
                 let componentCount = max(lhsVersion.count, rhsVersion.count)
@@ -240,8 +253,7 @@ nonisolated struct GenerationSettings {
                     }
                 }
 
-                // Keep the curated/API order for variants of the same version,
-                // such as GPT-6.1 Sol and GPT-6 Luna.
+                // Keep API order for uncurated variants of the same version.
                 return lhs.offset < rhs.offset
             }
             .map(\.element)
@@ -308,18 +320,16 @@ nonisolated struct GenerationSettings {
             || isGrok47ModelID(modelID)
     }
 
-    /// Luna (fast default) and Sol (flagship) both use an explicit low reasoning
-    /// effort for transcript generation. Sol always reasons and does not accept
-    /// `none`; neither model is sent temperature/top_p, because Codex Responses
-    /// requests here never include sampling parameters. Other (catalog-added)
-    /// models retain the provider default.
+    /// All curated ChatGPT models use explicit low reasoning for transcript
+    /// generation. Codex Responses requests never include sampling parameters.
+    /// Other (catalog-added) models retain the provider default.
     static func chatGPTReasoningRequestValue(for modelID: String) -> [String: String]? {
         let normalizedModel = normalizedModelID(
             modelID,
             providerID: chatGPTProviderID
         )
         switch normalizedModel {
-        case chatGPTLunaModelID, chatGPTSolModelID:
+        case chatGPTLunaModelID, chatGPT62SolModelID, chatGPTTerraModelID:
             return ["effort": "low"]
         default:
             return nil
@@ -329,7 +339,7 @@ nonisolated struct GenerationSettings {
     /// OpenAI IDs that are no longer offered. A saved selection with one of
     /// these IDs is treated as unusable and falls back to the default Luna model.
     private static let retiredChatGPTModelIDPrefixes = [
-        "gpt-3", "gpt-4", "gpt-5", "gpt-6-astra",
+        "gpt-3", "gpt-4", "gpt-5", "gpt-6-astra", "gpt-6.1-sol",
     ]
 
     private static func isRetiredChatGPTModelID(_ modelID: String) -> Bool {
@@ -433,7 +443,7 @@ nonisolated struct GenerationSettings {
         }
         if normalizedProviderID(providerID) == chatGPTProviderID {
             // Matching is case-insensitive so " GPT-6-Luna " resolves to the curated ID.
-            for curatedModelID in [chatGPTSolModelID, chatGPTLunaModelID]
+            for curatedModelID in [chatGPT62SolModelID, chatGPTTerraModelID, chatGPTLunaModelID]
             where candidate.lowercased() == curatedModelID {
                 return curatedModelID
             }
@@ -457,7 +467,8 @@ nonisolated struct GenerationSettings {
                 switch word {
                 case "flash": return "Flash"
                 case "lite": return "Lite"
-                case "argon": return "Argon"
+                case "hydrogen": return "Hydrogen"
+                case "neon": return "Neon"
                 default: return String(word)
                 }
             }

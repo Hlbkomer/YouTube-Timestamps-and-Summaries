@@ -81,11 +81,15 @@ const NATIVE_TRANSCRIPT_PANEL_SELECTORS = [
     'ytd-engagement-panel-section-list-renderer[target-id*="transcript" i]',
     'ytd-engagement-panel-section-list-renderer[target-id*="transkript" i]',
     'ytd-engagement-panel-section-list-renderer[visibility$="EXPANDED"]',
+    'yt-section-list-renderer[data-target-id*="transcript" i]',
     "ytd-transcript-renderer",
     "ytd-transcript-search-panel-renderer",
     "ytd-transcript-segment-list-renderer",
     "#segments-container",
 ];
+const NATIVE_TRANSCRIPT_SEGMENT_SELECTOR = "ytd-transcript-segment-renderer, transcript-segment-view-model";
+const NATIVE_TRANSCRIPT_TIMESTAMP_SELECTOR = ".segment-timestamp, #segment-start-offset, yt-formatted-string.segment-timestamp, .ytwTranscriptSegmentViewModelTimestamp";
+const NATIVE_TRANSCRIPT_TEXT_SELECTOR = ".segment-text, #segment-text, yt-formatted-string.segment-text, span.ytAttributedStringHost[role='text'], span.yt-core-attributed-string[role='text']";
 const NATIVE_TRANSCRIPT_OPEN_BUTTON_SELECTORS = [
     "ytd-video-description-transcript-section-renderer button",
     "ytd-video-description-transcript-section-renderer [role='button']",
@@ -1781,25 +1785,18 @@ function transcriptFromEntries(entries, label) {
 }
 
 function parseNativeTranscriptSegmentNode(node) {
-    const timestampNode = node.querySelector(".segment-timestamp, #segment-start-offset, yt-formatted-string.segment-timestamp");
-    const textNode = node.querySelector(".segment-text, #segment-text, yt-formatted-string.segment-text");
+    const timestampNode = node.querySelector(NATIVE_TRANSCRIPT_TIMESTAMP_SELECTOR);
+    const textNode = node.querySelector(NATIVE_TRANSCRIPT_TEXT_SELECTOR)
+        || node.querySelector("[role='text']");
     const timestampText = normalizeTranscriptText(timestampNode?.textContent || "");
-    let transcriptText = normalizeTranscriptText(textNode?.textContent || "");
+    const transcriptText = normalizeTranscriptText(textNode?.textContent || "");
 
-    if (!transcriptText) {
-        const fullText = normalizeTranscriptText(node.textContent || "");
-        const match = transcriptTimeMatch(fullText);
-        if (match) {
-            transcriptText = normalizeTranscriptText(fullText.replace(match[0], ""));
-        }
-    }
-
-    return transcriptEntry(timestampText || node.textContent, transcriptText);
+    return transcriptEntry(timestampText, transcriptText);
 }
 
 function parseNativeTranscriptAlignedSegments(root) {
-    const textNodes = querySelectorAllSafe(root, ".segment-text, #segment-text, yt-formatted-string.segment-text");
-    const timestampNodes = querySelectorAllSafe(root, ".segment-timestamp, #segment-start-offset, yt-formatted-string.segment-timestamp");
+    const textNodes = querySelectorAllSafe(root, NATIVE_TRANSCRIPT_TEXT_SELECTOR);
+    const timestampNodes = querySelectorAllSafe(root, NATIVE_TRANSCRIPT_TIMESTAMP_SELECTOR);
 
     return textNodes
         .map((textNode, index) => transcriptEntry(timestampNodes[index]?.textContent || "", textNode.textContent || ""))
@@ -1877,7 +1874,10 @@ function nativeTranscriptRoots() {
         roots.push(...querySelectorAllSafe(document, selector));
     }
 
-    for (const segment of querySelectorAllSafe(document, "ytd-transcript-segment-renderer, .segment-text, #segment-text, span.yt-core-attributed-string")) {
+    // Modern transcripts can live in a targetless section outside the legacy
+    // engagement panel. Discover their structured rows rather than scanning
+    // arbitrary attributed strings elsewhere on the watch page.
+    for (const segment of querySelectorAllSafe(document, NATIVE_TRANSCRIPT_SEGMENT_SELECTOR)) {
         let closestRoot = null;
         try {
             closestRoot = segment.closest(NATIVE_TRANSCRIPT_PANEL_SELECTORS.join(","));
@@ -1887,11 +1887,14 @@ function nativeTranscriptRoots() {
         roots.push(closestRoot || segment.parentElement);
     }
 
-    return uniqueElements(roots).filter((root) => (
+    const candidates = uniqueElements(roots).filter((root) => (
         isVisibleElement(root)
-        || querySelectorAllSafe(root, "ytd-transcript-segment-renderer, .segment-text, #segment-text, span.yt-core-attributed-string").length > 0
+        || querySelectorAllSafe(root, NATIVE_TRANSCRIPT_SEGMENT_SELECTOR).length > 0
         || transcriptTimeMatch(root.textContent || "")
     ));
+    return candidates.filter((root) => !candidates.some((other) => (
+        other !== root && other.contains(root)
+    )));
 }
 
 function nativeTranscriptDOMSummary() {
@@ -1903,9 +1906,9 @@ function nativeTranscriptDOMSummary() {
 
     return [
         `roots=${roots.length}`,
-        `segments=${countInRoots("ytd-transcript-segment-renderer")}`,
-        `textNodes=${countInRoots(".segment-text, #segment-text, span.yt-core-attributed-string, yt-formatted-string")}`,
-        `timestampNodes=${countInRoots(".segment-timestamp, #segment-start-offset, yt-formatted-string.segment-timestamp")}`,
+        `segments=${countInRoots(NATIVE_TRANSCRIPT_SEGMENT_SELECTOR)}`,
+        `textNodes=${countInRoots(NATIVE_TRANSCRIPT_TEXT_SELECTOR)}`,
+        `timestampNodes=${countInRoots(NATIVE_TRANSCRIPT_TIMESTAMP_SELECTOR)}`,
         `timeMatches=${timeMatches}`,
     ].join(", ");
 }
@@ -1913,11 +1916,23 @@ function nativeTranscriptDOMSummary() {
 function readNativeTranscriptPanel() {
     const entries = [];
     for (const root of nativeTranscriptRoots()) {
-        entries.push(...querySelectorAllSafe(root, "ytd-transcript-segment-renderer")
-            .map(parseNativeTranscriptSegmentNode));
-        entries.push(...parseNativeTranscriptAlignedSegments(root));
-        entries.push(...parseNativeTranscriptAttributedStrings(root));
-        entries.push(...parseNativeTranscriptTextBlock(root));
+        const segments = querySelectorAllSafe(root, NATIVE_TRANSCRIPT_SEGMENT_SELECTOR);
+        const structuredEntries = segments.map(parseNativeTranscriptSegmentNode).filter(Boolean);
+        if (segments.length > 0) {
+            // The modern rows also contain spoken accessibility time labels.
+            // Do not reparse the whole panel and turn those into transcript text.
+            entries.push(...structuredEntries);
+            continue;
+        }
+        const alignedEntries = parseNativeTranscriptAlignedSegments(root);
+        if (alignedEntries.length > 0) {
+            entries.push(...alignedEntries);
+            continue;
+        }
+        const attributedEntries = parseNativeTranscriptAttributedStrings(root);
+        entries.push(...(attributedEntries.length > 0
+            ? attributedEntries
+            : parseNativeTranscriptTextBlock(root)));
     }
 
     return transcriptFromEntries(entries, "YouTube transcript panel");
@@ -4100,7 +4115,7 @@ async function generate(kind) {
 
     if (!transcript?.text) {
         state.isLoading[kind] = false;
-        state.errors[kind] = "This video does not have an available transcript.";
+        state.errors[kind] = "Couldn’t retrieve this video’s transcript from YouTube.";
         render();
         return;
     }

@@ -120,7 +120,7 @@ function render(state) {
         summaryOptions: [],
         settings: {
             providerID: "openaiCodex",
-            modelID: "gpt-6.1-sol",
+            modelID: "gpt-6.2-sol",
             chapterPreference: "preferNative",
             summaryModelID: "appleIntelligence",
         },
@@ -149,11 +149,11 @@ test("Apple Intelligence uses one Summary model choice", () => {
     const elements = render({
         summaryOptions: [
             { id: "appleIntelligence", label: "Apple Intelligence" },
-            { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+            { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
         ],
         settings: {
             providerID: "openaiCodex",
-            modelID: "gpt-6.1-sol",
+            modelID: "gpt-6.2-sol",
             chapterPreference: "preferNative",
             summaryModelID: "appleIntelligence",
         },
@@ -162,7 +162,7 @@ test("Apple Intelligence uses one Summary model choice", () => {
     assert.equal(elements.get("summary-select").value, "appleIntelligence");
     assert.match(
         elements.get("summary-select").innerHTML,
-        /Apple Intelligence.*GPT-6\.1 Sol/
+        /Apple Intelligence.*GPT-6\.2 Sol/
     );
     assert.equal(
         (elements.get("summary-select").innerHTML.match(/<option/g) || []).length,
@@ -170,9 +170,10 @@ test("Apple Intelligence uses one Summary model choice", () => {
     );
 });
 
-test("GPT-6.1 Sol and GPT-6 Luna can be selected independently for Chapters and Summary", () => {
+test("ChatGPT models retain cost order and independent Chapters and Summary selections", () => {
     const models = [
-        { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+        { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+        { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
         { id: "gpt-6-luna", label: "GPT-6 Luna" },
     ];
     const elements = render({
@@ -181,14 +182,16 @@ test("GPT-6.1 Sol and GPT-6 Luna can be selected independently for Chapters and 
         summaryOptions: models,
         settings: {
             providerID: "openaiCodex",
-            modelID: "gpt-6.1-sol",
-            summaryModelID: "gpt-6-luna",
+            modelID: "gpt-6.2-sol",
+            summaryModelID: "gpt-6.1-terra",
             chapterPreference: "preferNative",
         },
     });
-    assert.equal(elements.get("model-select").value, "gpt-6.1-sol");
-    assert.equal(elements.get("summary-select").value, "gpt-6-luna");
-    assert.match(elements.get("summary-select").innerHTML, /GPT-6\.1 Sol/);
+    assert.equal(elements.get("model-select").value, "gpt-6.2-sol");
+    assert.equal(elements.get("summary-select").value, "gpt-6.1-terra");
+    for (const id of ["model-select", "summary-select"]) {
+        assert.match(elements.get(id).innerHTML, /GPT-6\.2 Sol.*GPT-6\.1 Terra.*GPT-6 Luna/);
+    }
 });
 
 test("ChatGPT model reasoning policy reaches the common Chapters/Summary request boundary", () => {
@@ -309,7 +312,7 @@ test("missing ChatGPT model selection falls back to GPT-6 Luna", () => {
         codex: { connected: true },
         grok: { connected: false },
         modelOptions: [
-            { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+            { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
             { id: "gpt-6-luna", label: "GPT-6 Luna" },
         ],
         settings: {
@@ -325,13 +328,13 @@ test("missing ChatGPT model selection falls back to GPT-6 Luna", () => {
 
 test("Gemini connection enables its models and keeps Apple Summary selectable", () => {
     const models = [
-        { id: "gemini-4-argon", label: "Gemini 4 Argon" },
+        { id: "gemini-4-neon", label: "Gemini 4 Neon" },
+        { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
         { id: "gemini-flash-latest", label: "Gemini Flash (latest)" },
-        { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
     ];
     const elements = render({
         gemini: { connected: true },
-        settings: { providerID: "googleGemini", modelID: "gemini-flash-latest", summaryModelID: "appleIntelligence" },
+        settings: { providerID: "googleGemini", modelID: "gemini-4-hydrogen", summaryModelID: "appleIntelligence" },
         modelOptions: models,
         summaryOptions: [
             { id: "appleIntelligence", label: "Apple Intelligence" },
@@ -342,8 +345,8 @@ test("Gemini connection enables its models and keeps Apple Summary selectable", 
     assert.equal(elements.get("provider-select").dataset.selectedUnavailable, "false");
     assert.equal(elements.get("model-select").disabled, false);
     assert.equal(elements.get("summary-select").value, "appleIntelligence");
-    assert.equal(elements.get("model-select").value, "gemini-flash-latest");
-    assert.match(elements.get("summary-select").innerHTML, /Apple Intelligence.*Gemini 4 Argon.*Gemini Flash.*Gemini 3\.5 Flash-Lite/);
+    assert.equal(elements.get("model-select").value, "gemini-4-hydrogen");
+    assert.match(elements.get("summary-select").innerHTML, /Apple Intelligence.*Gemini 4 Neon.*Gemini 4 Hydrogen.*Gemini Flash/);
     assert.equal(elements.get("gemini-status").textContent, "Gemini is connected.");
     assert.equal(elements.get("gemini-api-key").value, "");
     assert.equal(elements.get("gemini-disconnect").hidden, false);

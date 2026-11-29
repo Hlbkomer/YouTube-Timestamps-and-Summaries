@@ -80,8 +80,8 @@ test("successful native generation jobs reach completion for every production ro
             kind: "selectedProviderTimestamps",
             settings: {
                 providerID: "openaiCodex",
-                modelID: "gpt-6.1-sol",
-                modelLabel: "GPT-6.1 Sol",
+                modelID: "gpt-6.2-sol",
+                modelLabel: "GPT-6.2 Sol",
             },
             expectedAction: "generateCodexTimestamps",
             debug: {},
@@ -91,10 +91,10 @@ test("successful native generation jobs reach completion for every production ro
             kind: "selectedProviderSummary",
             settings: {
                 providerID: "openaiCodex",
-                modelID: "gpt-6.1-sol",
-                modelLabel: "GPT-6.1 Sol",
-                summaryModelID: "gpt-6.1-sol",
-                summaryModelLabel: "GPT-6.1 Sol",
+                modelID: "gpt-6.2-sol",
+                modelLabel: "GPT-6.2 Sol",
+                summaryModelID: "gpt-6.2-sol",
+                summaryModelLabel: "GPT-6.2 Sol",
                 summaryEngine: "selectedModel",
             },
             expectedAction: "generateCodexSummary",
@@ -248,8 +248,8 @@ test("selected-provider summaries forward video context without changing timesta
                 ok: true,
                 settings: {
                     providerID: "openaiCodex",
-                    modelID: "gpt-6.1-sol",
-                    summaryModelID: "gpt-6.1-sol",
+                    modelID: "gpt-6.2-sol",
+                    summaryModelID: "gpt-6.2-sol",
                     summaryEngine: "selectedModel",
                 },
             };

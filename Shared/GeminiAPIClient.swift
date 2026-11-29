@@ -74,11 +74,15 @@ final class GeminiAPIClient {
         // Check authentication and model access without a billed generation.
         let request = try Self.modelRequest(apiKey: key)
         let json = try await send(request)
-        // Google may return the concrete model name behind the latest alias.
+        // Model metadata must confirm Gemini text-generation support.
         guard let name = json["name"] as? String, name.hasPrefix("models/gemini-"),
               let methods = json["supportedGenerationMethods"] as? [String],
               methods.contains("generateContent") else {
-            throw GeminiAPIError.requestFailed("Google did not confirm access to Gemini Flash (latest) text generation.")
+            let label = GenerationSettings.modelLabel(
+                for: GenerationSettings.defaultGeminiModelID,
+                providerID: GenerationSettings.geminiProviderID
+            )
+            throw GeminiAPIError.requestFailed("Google did not confirm access to \(label) text generation.")
         }
         try credentials.set(key, for: keyAccount)
     }
@@ -115,12 +119,19 @@ final class GeminiAPIClient {
         var request = try request(apiKey: apiKey, model: model, operation: ":generateContent")
         request.httpMethod = "POST"
         request.timeoutInterval = 10 * 60
+        // These ceilings include thinking as well as reader-facing text.
+        let maxOutputTokens: Int
+        switch model {
+        case GenerationSettings.geminiHydrogenModelID, GenerationSettings.geminiNeonModelID:
+            maxOutputTokens = 65_536
+        default:
+            maxOutputTokens = 16_384
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "systemInstruction": ["parts": [["text": instructions]]],
             "contents": [["role": "user", "parts": [["text": prompt]]]],
             "generationConfig": [
-                // Argon needs room for thinking as well as reader-facing text.
-                "maxOutputTokens": model == GenerationSettings.geminiArgonModelID ? 32_768 : 16_384,
+                "maxOutputTokens": maxOutputTokens,
                 "thinkingConfig": [
                     "thinkingLevel": GenerationSettings.geminiThinkingLevel,
                     "includeThoughts": false,

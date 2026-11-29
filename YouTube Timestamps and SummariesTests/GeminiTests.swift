@@ -11,10 +11,15 @@ struct GeminiTests {
             summaryEngine: "appleIntelligence", summaryModelID: "appleIntelligence"
         )
         #expect(settings.providerID == "googleGemini")
-        #expect(settings.modelID == "gemini-flash-latest")
+        #expect(settings.modelID == "gemini-4-hydrogen")
         #expect(settings.summaryModelID == "appleIntelligence")
         #expect(GenerationSettings.providerLabel(for: settings.providerID) == "Gemini")
-        #expect(GenerationSettings.normalizedModelID(" GEMINI-FLASH-LATEST ", providerID: settings.providerID) == settings.modelID)
+        #expect(GenerationSettings.normalizedModelID(" GEMINI-4-HYDROGEN ", providerID: settings.providerID) == settings.modelID)
+        let providerDefaults = GenerationSettings(
+            providerID: settings.providerID, modelID: "", summaryEngine: ""
+        )
+        #expect(providerDefaults.modelID == "gemini-4-hydrogen")
+        #expect(providerDefaults.summaryModelID == "gemini-4-hydrogen")
         for model in GenerationSettings.supportedModelIDs(for: settings.providerID) {
             let selected = GenerationSettings(
                 providerID: settings.providerID, modelID: model,
@@ -24,15 +29,24 @@ struct GeminiTests {
             #expect(selected.summaryModelID == model)
             #expect(GenerationSettings.normalizedModelID(" \(model.uppercased()) ", providerID: settings.providerID) == model)
         }
-        #expect(GenerationSettings.sortedModelOptions(
-            Array(GenerationSettings.modelOptions(for: settings.providerID).reversed())
-        ).compactMap { $0["id"] } == ["gemini-4-argon", "gemini-flash-latest", "gemini-3.5-flash-lite"])
         for model in ["gpt-6-luna", "gemini-image", "gemini-flash-latest/../../other", "gemini-future"] {
             #expect(!GenerationSettings.isUsableModelID(model, providerID: settings.providerID))
         }
     }
 
-    @Test(arguments: ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-4-argon"])
+    @Test func bothPickersFollowDescendingCosts() {
+        let expected = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-flash-latest"]
+        let options = GenerationSettings.modelOptions(for: GenerationSettings.geminiProviderID)
+        #expect(options.compactMap { $0["id"] } == expected)
+        let shuffled = Array(options.reversed())
+        #expect(GenerationSettings.sortedModelOptions(shuffled).compactMap { $0["id"] } == expected)
+        #expect(GenerationSettings.orderedSummaryModelOptions(
+            providerModels: shuffled,
+            appleModels: GenerationSettings.appleIntelligenceSummaryModelOptions
+        ).compactMap { $0["id"] } == ["appleIntelligence"] + expected)
+    }
+
+    @Test(arguments: ["gemini-flash-latest", "gemini-4-hydrogen", "gemini-4-neon"])
     func requestUsesNativeHeaderAuthenticationAndExplicitLowThinking(model: String) throws {
         let request = try GeminiAPIClient.generationRequest(
             apiKey: " fake-key ", model: model,
@@ -49,7 +63,12 @@ struct GeminiTests {
         #expect(thinking["thinkingLevel"] as? String == "LOW")
         #expect(thinking["includeThoughts"] as? Bool == false)
         #expect(config["candidateCount"] == nil)
-        #expect(config["maxOutputTokens"] as? Int == (model == "gemini-4-argon" ? 32_768 : 16_384))
+        let expectedOutputTokens: Int
+        switch model {
+        case "gemini-4-hydrogen", "gemini-4-neon": expectedOutputTokens = 65_536
+        default: expectedOutputTokens = 16_384
+        }
+        #expect(config["maxOutputTokens"] as? Int == expectedOutputTokens)
         for key in ["temperature", "topP", "topK"] {
             #expect(config[key] == nil)
         }
@@ -151,16 +170,17 @@ struct GeminiTests {
         await #expect(throws: GeminiAPIError.self) { try await client.connect(apiKey: "fake-first-key") }
         #expect(try client.savedKey() == nil)
         GeminiMockProtocol.fixture.configure(status: 200, json: [
-            "name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"],
+            "name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"],
         ])
         try await client.connect(apiKey: "fake-first-key")
         #expect(try client.savedKey() == "fake-first-key")
         #expect(client.statusPayload()["connected"] as? Bool == true)
         #expect(!String(describing: client.statusPayload()).contains("fake-first-key"))
         #expect(GeminiMockProtocol.fixture.lastRequest?.httpMethod == "GET")
+        #expect(GeminiMockProtocol.fixture.lastRequest?.url?.lastPathComponent == "gemini-4-hydrogen")
 
         GeminiMockProtocol.fixture.configure(status: 200, json: [
-            "name": "models/gemini-flash-latest", "supportedGenerationMethods": ["generateContent"],
+            "name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"],
         ])
         await #expect(throws: GeminiAPIError.self) { try await client.connect(apiKey: "fake-second-key") }
         #expect(try client.savedKey() == "fake-first-key")
@@ -171,7 +191,7 @@ struct GeminiTests {
         #expect(try client.savedKey() == "fake-second-key")
     }
 
-    @Test(arguments: ["gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-4-argon"])
+    @Test(arguments: ["gemini-flash-latest", "gemini-4-hydrogen", "gemini-4-neon"])
     func productionGenerationUsesSharedPromptsAndPreservesKeyAfterQuotaFailure(model: String) async throws {
         let (client, store) = Self.testClient()
         defer { try? store.remove("gemini.apiKey") }
@@ -233,13 +253,22 @@ struct GeminiTests {
         defer { try? store.remove("gemini.apiKey") }
         try store.set("fake-test-key", for: "gemini.apiKey")
         let service = GeminiGenerationService(client: client)
-        for version: String? in ["gemini-9.2-flash", nil, "  "] {
+        let versions: [(String?, String)] = [
+            ("gemini-9.2-flash", "Gemini 9.2 Flash"),
+            ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+            ("gemini-4-hydrogen-001", "Gemini 4 Hydrogen 001"),
+            ("gemini-4-neon", "Gemini 4 Neon"),
+            ("gemini-4-neon-001", "Gemini 4 Neon 001"),
+            (nil, "Gemini Flash (latest)"),
+            ("  ", "Gemini Flash (latest)"),
+        ]
+        for (version, expectedLabel) in versions {
             var response = Self.response(text: "Summary text")
             response["modelVersion"] = version
             GeminiMockProtocol.fixture.configure(status: 200, json: response)
             let result = await service.generateSummary(transcript: "Transcript", model: "gemini-flash-latest")
             #expect(result["ok"] as? Bool == true)
-            #expect(result["engineLabel"] as? String == (version == "gemini-9.2-flash" ? "Gemini 9.2 Flash" : "Gemini Flash (latest)"))
+            #expect(result["engineLabel"] as? String == expectedLabel)
             #expect((result["debug"] as? [String: Any])?["model"] as? String == "gemini-flash-latest")
         }
     }

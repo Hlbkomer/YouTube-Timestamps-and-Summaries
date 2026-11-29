@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.23: 2026-11-29
+
+- Fix reading transcripts from YouTube's newer transcript layout when direct caption requests fail. Report retrieval failures without claiming that a visible transcript does not exist.
+
+- Remove the superseded GPT-6.1 Sol choice. Keep GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna with low reasoning, descending cost order, and Luna as the default.
+
+- Add GPT-6.2 Sol, GPT-6.1 Terra, and Gemini 4 Hydrogen and Neon with explicit low thinking. Make Hydrogen the Gemini default and simplify its choices to Neon, Hydrogen, and Flash latest, sorted by descending cost. Valid saved choices remain authoritative.
+
 ## v1.2: 2026-10-30
 
 - Show the actual Gemini model version returned by Google in new Chapters and Summary result notes, while retaining the Flash latest alias in Settings. Keep the selected model label as a fallback when Google omits a version.
