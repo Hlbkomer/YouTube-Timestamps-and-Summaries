@@ -2,7 +2,7 @@
 
 Version **1.24**, build **10**, tag **v1.24**. On November 29, 2026, the user explicitly requested GitHub publication, the updated download package and website deployment. App Store export/upload/submission remains deferred.
 
-This record tracks final packaging and publication. Final receipt, checksum and deployment evidence is appended only after verification. No model settings migration or new provider account authorization is included.
+GitHub release 1.24 and its website update are published and verified. The accepted Apple receipt, checksum and deployment evidence are recorded below. No model settings migration or new provider account authorization is included.
 
 ## Previous public baseline
 
@@ -70,7 +70,7 @@ App Store work remains deferred. Its screenshots/privacy/contact/compliance chec
 5. Push the approved app/website changes, wait for Pages, verify the public pages/assets/links and download the public ZIP to verify checksum and embedded versions again. Record real commits, paths, checksums, notarization ID and deployment run here.
 6. If separately requested, create a new App Store distribution export and follow the owner submission steps. The Developer ID ZIP is not an App Store upload.
 
-Final package and publication evidence follows once the corresponding checks complete. No App Store upload is included.
+Verified final package and publication evidence follows. No App Store upload is included.
 
 
 ## Final notarized package
@@ -84,7 +84,7 @@ Final package and publication evidence follows once the corresponding checks com
 - The live Shared chapter example returned the expected 19 chapters, including the first at `00:00`. No provider generation was performed for this read-only check.
 - Generated legacy redirect HTML/README and Google verification match the separate root-site repository byte for byte, so no root-repository commit is required.
 
-GitHub and live website verification will be recorded after publication. No App Store export or upload is included.
+GitHub and live website verification is recorded below. No App Store export or upload is included.
 
 
 ## Publication resumed: November 30, 2026
@@ -94,3 +94,14 @@ The session was interrupted by a usage limit after successful notarization, pack
 Release host locations were unregistered after packaging. The archive clean had removed the Debug product, so the normal signed Debug build was rebuilt, strictly verified and re-registered. No host or browser was manually launched. Restoration log: `/tmp/yt-release-1.24-restored-debug-build.log`.
 
 The staged whitespace check found one extra blank line at the end of the shared loopback source. It was removed before committing. No executable code changed after packaging; the verified notarized artifact is unchanged.
+
+
+## Verified publication: November 30, 2026
+
+- Published [GitHub release 1.24](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.24) at `2026-11-30T15:20:47Z`, marked latest, with the notarized ZIP and `SHA256SUMS`.
+- Annotated tag `v1.24` points to source commit `ac9e49fb512b02fba46c627bfa599b2bf7b5a9d5`. The remote tag object was checked against the local annotated tag. The package/tag were published before pushing the source/site changes to `main`.
+- Downloaded the ZIP through the unauthenticated stable latest-release URL. Its SHA-256 matches the verified artifact: `3ebd427eb63bb60332173eb13a5c839ba852af292f6c712a534999693f70e765`. The downloaded host/extension report 1.24/build 10 and the Applications symlink targets `/Applications`. The public checksum asset matches the local file.
+- [Pages build and deployment 46449394869](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/actions/runs/46449394869) completed successfully for the release source commit. The Pages API reports `built`, updated at `2026-11-30T15:22:30Z`.
+- Live verification passed for Home, Support, Privacy and Terms, shared navigation/canonical URLs, current 1.24 download/release links, and all four referenced style/icon/image assets. The assets match local source bytes. All four legacy root-site pages retain the correct canonical/meta/JavaScript redirects. No layout redesign or root-repository change was needed.
+- Live web evidence: `/tmp/yt-release-1.24-live-web-verification.json`; public package: `/private/tmp/yt-public-latest-1.24.zip`; public checksum: `/private/tmp/yt-public-1.24-SHA256SUMS`; release API snapshot: `/tmp/yt-release-1.24-github-release.json`.
+- The separate official ChatGPT preview branch remains local and preserved. The unrelated benchmark newline edit remains unchanged and outside the release commit. No App Store distribution export, upload or submission was performed.

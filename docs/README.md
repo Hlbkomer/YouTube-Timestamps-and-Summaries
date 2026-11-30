@@ -1,6 +1,6 @@
 # Documentation
 
-Version **1.24/build 10**, November 29, 2026. GitHub publication, download verification and website deployment are recorded in [the release record](release-1.24-readiness.md). App Store upload/submission remains deferred.
+Published GitHub version **1.24/build 10**, November 30, 2026. GitHub publication, download verification and website deployment are recorded in [the release record](release-1.24-readiness.md). App Store upload/submission remains deferred.
 
 ## Current implementation
 
