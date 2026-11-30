@@ -490,15 +490,15 @@ test("resolved chapter sources refresh the in-panel source footer without popup 
     assert.match(contentSource, /data-chapter-source-switch="\$\{escapeHTML\(sourceSwitch\.source\)\}"/);
     assert.match(contentSource, /"View generated chapters"/);
     assert.match(contentSource, /"Generate chapters from transcript"/);
-    assert.match(contentSource, /label: "View YouTube chapters"/);
+    assert.match(contentSource, /label: "View channel chapters"/);
     assert.match(contentSource, /cachedGenerationResult\(watchVideoKey\(\), "timestamps"\)/);
     assert.match(
         contentSource,
-        /function chapterSourceSwitch\(kind\)[\s\S]{0,260}state\.timestampsSource === "youtubeChapters" && canGenerateTimestamps\(\)/,
+        /function chapterSourceSwitch\(kind\)[\s\S]{0,260}hasReusedChapterResult\(\) && canGenerateTimestamps\(\)/,
     );
     assert.match(
         contentSource,
-        /function defaultActiveTab\(\) \{\s*if \(state\.timestampsSource === "youtubeChapters"\) \{/,
+        /function defaultActiveTab\(\) \{\s*if \(hasReusedChapterResult\(\)\) \{/,
     );
     assert.doesNotMatch(contentSource, /notifyPageActionsChanged/);
 });

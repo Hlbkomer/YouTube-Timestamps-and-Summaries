@@ -53,7 +53,7 @@ Neither policy targets Timeline. The current controller also retains Timeline in
 
 Commit `144f9c6` (**Document native panel v1.0.6 behavior**) records that Timeline remains native, native content is restored on selection, and resync must avoid forcing `In this video` visible while Timeline owns the surface.
 
-The current [native-panel implementation notes](native-panel-integration.md) say Timeline is shown only when YouTube provides it and retain the native-tab round-trip test matrix. Current architecture notes agree.
+At the audited revision, the native-panel notes retained Timeline when YouTube provided it. The subsequent hiding decision is recorded at the top of this file; [current panel notes](native-panel-integration.md) describe today's hidden Timeline behavior.
 
 ## Scope
 

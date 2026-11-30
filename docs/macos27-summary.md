@@ -1,5 +1,7 @@
 # macOS 27 On-Device Summary Design and Test Record
 
+Historical review/design and validation record. Statements and test counts below refer to the recorded implementation stage. For the active candidate, use [the generation workflow](generation-workflow.md) and [current release checklist](release-1.24-readiness.md).
+
 Last updated: 2026-07-24
 
 The internal Apple chapters and shared chapters+summary prototype is documented

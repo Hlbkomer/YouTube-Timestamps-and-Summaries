@@ -48,6 +48,7 @@ test("sidebar content script stays scoped to watch and live pages", () => {
     ]);
     assert.deepEqual(entry.js, [
         "chapter-state.js",
+        "shared-chapters.js",
         "content-state.js",
         "transcript-orchestrator.js",
         "generation-orchestrator.js",
@@ -159,7 +160,7 @@ test("chapter source action uses a second caption line without terminal punctuat
     const captionLinkCSS = contentSource.match(/\.caption-link \{([\s\S]*?)\n\s*\}/)?.[1] || "";
     const chapterResultCSS = contentSource.match(/\.chapter-result-surface \{([\s\S]*?)\n\s*\}/)?.[1] || "";
 
-    assert.match(contentSource, /return "Chapters provided by YouTube\.";/);
+    assert.match(contentSource, /return "Channel chapters\.";/);
     assert.match(contentSource, />\$\{escapeHTML\(sourceSwitch\.label\)\}<\/button>`/);
     assert.doesNotMatch(contentSource, />\$\{escapeHTML\(sourceSwitch\.label\)\}<\/button>\.`/);
     assert.match(contentSource, /return `<div class="caption">\$\{escapeHTML\(resultCaption\(kind\)\)\}\$\{sourceActionHTML\}<\/div>`/);

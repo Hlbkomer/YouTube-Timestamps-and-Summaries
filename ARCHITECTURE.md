@@ -1,29 +1,29 @@
 # Architecture
 
-This project generates YouTube timestamps and summaries from the video's available transcript. Summaries can run locally with Apple Intelligence without a cloud provider. ChatGPT/Codex, Grok, and Gemini are available for timestamps and optional model summaries.
+This project generates YouTube timestamps and summaries from the video's available transcript. Summaries can run locally with Apple Intelligence without a cloud provider. ChatGPT, Grok, and Gemini are available for timestamps and optional model summaries.
 
 ## Current Generation Pipeline
 
-The current approach is split into transcript extraction, optional provider timestamp generation, configurable summary generation, deterministic timestamp validation, and native YouTube panel integration:
+The current approach is split into transcript extraction, optional provider timestamp generation, configurable summary generation, timestamp parsing and video-duration checks, and native YouTube panel integration:
 
 1. The Safari content script runs only on supported YouTube watch and live pages.
-2. The content script fetches the available YouTube captions/transcript for the current video.
+2. The content script checks Channel chapters and the public Shared chapter library, and fetches captions/transcript when needed for generation.
 3. The companion app lets the user choose a provider and model, and optionally sign in with ChatGPT or Grok, or connect a Gemini API key.
 4. The background script starts separate timestamp and summary jobs so each tab can report its own progress and failure state.
 5. If the selected provider is ready, the native extension sends the timestamped transcript to that provider for timestamp generation.
 6. The native extension sends the transcript to Apple Intelligence or the selected provider for summary generation.
-7. Generated timestamp candidates are aligned back to real transcript cue times before the content script renders clickable chapters.
-8. When YouTube's `In this video` panel is available, the content script mounts the unified compact `Chapters` view and `Summary` there. Without that shell, it mounts the standalone sidebar only after the shared transcript detector confirms usable captions; if both are absent, it leaves the page untouched.
+7. Model timestamp values are preserved. A shared parser accepts timestamp/title pairs. Invalid clocks, empty titles or times beyond the actual video duration are displayed as errors with the original returned line; no partial chapter list is saved.
+8. When YouTube's `In this video` panel is available, the content script mounts the unified compact `Chapters` view and `Summary` there. Without that shell, it mounts the standalone sidebar after confirming usable captions or validated existing chapters; otherwise it leaves the page untouched.
 
 Generated chapters and summaries start automatically when a supported video opens and the required provider/engine is available. Without the selected provider, `Summary` remains available when Apple Intelligence is ready, while generated chapters/timestamps show a provider connection prompt.
 
 The core rule is:
 
-- code owns timing
-- the selected provider owns timestamp topic wording when connected
+- the selected provider chooses chapter times and titles
+- code parses that output and checks clock validity and the video bounds
 - the selected summary engine owns summary wording
 
-ChatGPT may choose topic titles, but generated timestamp candidates are validated against real transcript timestamps before they become clickable chapters/timestamps.
+The model chooses chapter times and titles. ChatGPT, Grok and Gemini build the same system instruction and chapter prompt through `Shared/ProviderChapterPrompt.swift`, using the previous ChatGPT/Grok wording and no provider-specific additions. All three providers use `ProviderTimestampText.parsed` to parse output and check valid clocks and video bounds. The current path is described in [the generation workflow](docs/generation-workflow.md).
 
 ## Why This Approach
 
@@ -34,7 +34,19 @@ The current approach is more stable than sending YouTube video input directly be
 - transcript timestamps remain the source of truth
 - the selected provider receives transcript text instead of asking a video-input API to infer timing
 - summary and timestamp generation run from the same fetched transcript
-- generated timestamps are aligned back to real transcript cue times in code
+- code preserves model times and checks them against the video duration
+
+## Shared Chapter Library
+
+The scheduled bot prepares high-quality chapters with search grounding once for selected videos and publishes small JSON files to the public [YouTube-Shared-Chapters repository](https://github.com/Hlbkomer/YouTube-Shared-Chapters). GitHub Pages serves `chapters/<videoId>.json` to all extension users. This preserves reusable results without a database or application server. The extension never publishes records and contains no GitHub write credential. The bot remains a separately operated component.
+
+Source order is **Channel chapters**, **Shared chapters**, then **Generated chapters** with the selected model. **Always generate chapters** and the existing per-video override still bypass reuse. Shared results use the same sidebar rows, copy action, seeking and active-row highlighting. No comment UI or comment lookup remains. The bot can still post comments for viewers outside the extension.
+
+`shared-chapters.js` coordinates one lookup per video through the existing background/native bridge. `Shared/SharedChapterLibrary.swift` makes a fixed-host, unauthenticated native HTTPS request to the video's Pages JSON path, without cookies, transcripts or provider credentials. No extra Safari website permission is added. The network request is limited to three seconds; the page stops waiting after five seconds. A missing file, network failure or invalid record falls back to generation and does not create a lookup error in the sidebar.
+
+The reader checks schema version, exact video ID, record size and strictly increasing integer timestamp/title rows. It accepts both zero and nonzero first chapters without shifting timestamps. The content script also checks the actual video duration when available. Native reads coalesce and cache successful records for an hour, 404 responses for five minutes and transient failures for 15 seconds. Completed page results stay stable for the video session. Navigation cancels page waiters and stale work cannot replace the next video's state.
+
+The [shared chapter design and bot setup](docs/shared-chapters.md) documents the schema, publisher helper, privacy implications and deployment. The initial 19-chapter record was imported from the owner's public comment on the supplied example video. Its unknown original model, generation time and grounding metadata were omitted. The former comment parser, scanning code and comment fixtures were removed.
 
 ## Transcript Preparation And Validation
 
@@ -46,7 +58,7 @@ YouTube captions often arrive as tiny fragments, for example:
 [00:07] of ufos that happened at a surprisingly
 ```
 
-Older local timestamp experiments lightly merged these into shorter readable blocks while preserving the first real timestamp for each block. The current default timestamp path sends the original timestamped transcript to the selected provider and validates the returned timestamps against the original transcript cue times.
+Older local timestamp experiments lightly merged these into shorter readable blocks while preserving the first real timestamp for each block. The current default timestamp path sends the original timestamped transcript to the selected provider and parses the returned timestamps and checks clock validity and the actual video duration.
 
 For selected-provider summaries, timestamp prefixes are stripped before the request leaves the page. Apple Intelligence keeps timed cues through the native boundary so local code can use gaps as chunking hints, then removes every timestamp before constructing a model prompt.
 
@@ -71,6 +83,8 @@ Provider settings and non-secret expiry metadata are kept in shared app-group pr
 
 Access-token refresh is serialized per provider within each process. A waiter re-reads the shared Keychain state after acquiring the refresh gate and reuses a token already refreshed by the app or extension instead of making another request. HTTP 401 and explicit invalid/revoked refresh-token responses clear the affected account. Rate limits, server failures, and other transient refresh errors preserve credentials so a temporary provider outage does not turn into an avoidable sign-out.
 
+Codex generation uses the app's own User-Agent and originator, with SSE content negotiation. The optional official plan-usage implementation is preserved on a local branch; see [ChatGPT integration](docs/chatgpt-integration.md) for status and recovery details. Grok retains the shared bounded loopback listener and its cancellation fixes.
+
 The Grok provider uses xAI browser OAuth with PKCE. The companion app temporarily listens only on `127.0.0.1:56121` while a person explicitly signs in, receives the browser callback, and immediately closes the listener. The sandboxed extension then sends direct HTTPS Responses requests to `api.x.ai` using the shared OAuth session. No command-line client, background helper, Login Item, or developer-operated backend is involved.
 
 The loopback listener was hardened after traces on the affected Mac showed Safari opening an empty speculative connection before retrying with the real callback. It now keeps non-terminal connections from consuming the OAuth session, reads a complete bounded HTTP header, verifies the callback path and state, and flushes the completion response before teardown. A signed integration test reproduces the probe/retry sequence, and a fresh Safari/xAI authorization subsequently completed without the manual workaround on that Mac. The companion app still exposes a recovery path for the same short-lived session: a person may paste the complete failed callback URL or the one-time authorization code, after which the app exchanges it with the in-memory PKCE verifier. Full callback URLs require the original OAuth state to match, and neither callback URLs nor authorization codes are stored. The detailed design and regression procedure are in [docs/grok-integration.md](docs/grok-integration.md).
@@ -79,9 +93,9 @@ For this app, the built-in Grok pickers contain `Grok 4.7` as the default, plus 
 
 When a Grok account is connected, the companion app also asks xAI's `/v1/language-models` endpoint for text-input/text-output `grok-*` models available to that account, so newly available Grok chat models can appear without a hard-coded app update. The provider's plain and aliased Grok 4.7/4.6/4.5 entries are represented by the curated built-in choices rather than duplicated. Grok 4.20, Grok Build, Imagine, and voice models are not valid timestamp/summary choices; any previously saved invalid Grok choice normalizes to the current Grok 4.7 default when settings load.
 
-ChatGPT/Codex starts from a curated static model list because this integration talks to ChatGPT's Codex backend, not a documented public OpenAI API model-catalog endpoint. To allow model-picker updates without shipping a new binary, the companion app also fetches a small static catalog from `docs/model-catalog.json` on the repository's `main` branch and caches it for one hour. Future-looking `gpt-*` selections are preserved instead of being normalized away, so a catalog-added ChatGPT model can be selected and sent through the existing Codex Responses backend. Retired picker choices are the exception: retired model IDs are matched by prefix in `GenerationSettings`, and retired GPT-6.1 Sol, GPT-6 Astra, GPT-5.x, GPT-4.x, and GPT-3.x selections are unsupported and use the current GPT-6 Luna default. The current built-in picker contains GPT-6.2 Sol (`gpt-6.2-sol`), GPT-6.1 Terra (`gpt-6.1-terra`), and GPT-6 Luna (`gpt-6-luna`, default), in descending standard API cost order. Unpriced future catalog additions follow the curated choices in version order. The catalog format and maintenance procedure are in [docs/model-catalog.md](docs/model-catalog.md).
+ChatGPT keeps the curated model picker and the repository's one-hour cached remote catalog. The current choices are GPT-6.2 Sol (`gpt-6.2-sol`), GPT-6.1 Terra (`gpt-6.1-terra`) and GPT-6 Luna (`gpt-6-luna`, default), ordered by descending standard API cost. Valid saved choices remain authoritative. The app does not filter choices by account or silently retry another model. Codex request results determine actual account availability. Catalog maintenance is documented in [docs/model-catalog.md](docs/model-catalog.md).
 
-All three curated ChatGPT models use the existing Codex Responses endpoint, production prompts, and stream completion contract, and are selectable independently for Chapters and Summary. All three send `reasoning: {"effort":"low"}` (Sol always reasons and does not accept `none`), and the request never includes temperature, top_p, or logprobs. GPT-6 Astra was removed; [docs/chatgpt-astra-support.md](docs/chatgpt-astra-support.md) is retained as a historical record.
+All three curated models use the Codex Responses endpoint with the existing production prompts, explicit `reasoning: {"effort":"low"}`, and independent Chapters/Summary selections. Requests omit sampling parameters, tools and output-token overrides.
 
 The default model pair targets fast interactive generation: ChatGPT uses GPT-6 Luna with explicit low reasoning, while Grok uses Grok 4.7 with explicit low reasoning. Defaults apply only when a provider has no valid saved model; existing user selections remain authoritative.
 
@@ -95,7 +109,7 @@ Gemini (`googleGemini`) uses the documented Gemini Developer API directly from n
 
 The companion app validates a candidate key with a model metadata GET before saving it. While connected, the API-key field is disabled and the Connect button is hidden. The saved key must be removed before a new one can be entered; the native client enforces this rule too. It passes the key only through its local WKWebView bridge; the password field is cleared on submission, and saved keys never return in rendered state or WebExtension payloads. Requests authenticate with `x-goog-api-key`, never a URL parameter. The default ephemeral URLSession refuses redirects. The shared data-protection Keychain uses a distinct Gemini service, and removal reports Keychain failures instead of claiming success.
 
-Generation uses one non-streaming `models.generateContent` call per result. Summary reuses the exact production `ProviderSummaryPromptBuilder`; Chapters use the same grounding rules as Grok. Gemini alone normalizes Markdown list markers, timestamp brackets, emphasis/code formatting, and equivalent clock padding before passing canonical source-cue times through the strict `ProviderTimestampText` validator. Only exactly equal cue times are accepted; invented or shifted seconds remain invalid. Grok retains its original strict formatting behavior. Only a completed `STOP` response with visible text is accepted. Blocked, empty, malformed, and truncated responses fail without caching a partial result; thought parts are excluded. Usage metadata maps to existing token diagnostics, with thinking included in output totals. No automatic billed retries, CLI, helper, developer backend, or subscription OAuth reuse is involved. Billing/quota failures preserve the saved key. See [docs/gemini-integration.md](docs/gemini-integration.md).
+Generation uses one non-streaming `models.generateContent` call per result. Summary reuses the production `ProviderSummaryPromptBuilder`. All three providers use `ProviderTimestampText.parsed` to accept clock/title pairs and check `0 <= time <= video duration`. Model times and order are retained, including valid times between transcript cues. Common Markdown/bracket/list formatting is accepted. There is no cue matching, snapping, title-length ceiling, sorting or duplicate removal. The page passes video duration through the background and native bridge. A main-media duration is used only as a fallback when video-detail duration is missing and no ad is playing. Missing/non-finite/nonpositive duration stops generation before a provider call, with a retry message; the last transcript cue is never substituted for video duration. Only a completed `STOP` response with visible text is accepted. Blocked, empty, malformed, and truncated responses fail without caching a partial result; thought parts are excluded. Usage metadata maps to existing token diagnostics, with thinking included in output totals. No automatic billed retries, CLI, helper, developer backend, or subscription OAuth reuse is involved. Billing/quota failures preserve the saved key. See [docs/gemini-integration.md](docs/gemini-integration.md).
 
 ## Summary Engine
 
@@ -169,7 +183,7 @@ The current tab order is:
 2. `Summary`
 3. `Transcript`
 
-When YouTube provides native chapters, the content script uses them and skips timestamp generation for that video by default. The companion app sets the global default: prefer native YouTube chapters, or always generate extension chapters. The Chapters footer holds the current-video override. A YouTube result offers `Generate chapters from transcript` until a matching generated result exists, then changes to `View generated chapters`; a generated result offers `View YouTube chapters` only after usable native rows were extracted. The Safari popup contains only Settings and no longer mirrors page state, polls detection, or requires `activeTab`. This replacement does not rewrite YouTube's player scrubber chapter segments.
+When YouTube provides native chapters, the content script uses them and skips timestamp generation for that video by default. The companion app sets the global default: prefer native YouTube chapters, or always generate extension chapters. The Chapters footer holds the current-video override. A YouTube result offers `Generate chapters from transcript` until a matching generated result exists, then changes to `View generated chapters`; a generated result offers `View channel chapters` only after usable native rows were extracted. The Safari popup contains only Settings and no longer mirrors page state, polls detection, or requires `activeTab`. This replacement does not rewrite YouTube's player scrubber chapter segments.
 
 Native chapters do not suppress transcript retrieval or Summary. Video discovery immediately starts one passive transcript fetch, while native-chapter detection proceeds independently. Every consumer is keyed by video ID: concurrent Summary and Chapters requests join the same in-flight transcript promise, and a later `Generate chapters from transcript` action reuses the completed transcript cache. Selected-provider summaries strip cue timestamps from their outbound copy. Apple summaries retain timed cues until the native service uses them for local thought boundaries, then strip timestamps from every model prompt. Generated Chapters receives the same cached transcript with timestamps intact. A second retrieval is permitted only as an active fallback after the shared passive attempt fails, for example when opening YouTube's transcript panel is required.
 
@@ -177,7 +191,7 @@ Chapter availability stays in the content script, which owns YouTube structured 
 
 Provider capability refresh has the same single-owner rule. `content-state.js` reduces each successful native status response into one coherent snapshot and a serial refresh coordinator coalesces overlapping focus, navigation, initialization, and recovery requests. A transport failure records a transient status error but preserves the last valid capabilities and settings, so a temporary native-message failure cannot change a connected page to an incorrect disconnected state. Generation routing asks native code only for lightweight saved settings; the actual provider request refreshes the selected provider once. The companion app loads extension state, ChatGPT state, and Grok state concurrently, and ignores an older state push if a newer refresh already rendered.
 
-The Chapters presentation is source-independent: imported YouTube chapters, automatic Key moments, and generated timestamps use the same compact rows, copy control, seeking behavior, and small origin caption. A YouTube result ends with `Chapters provided by YouTube.` followed on the next line by `View generated chapters` when the alternate result is cached, or `Generate chapters from transcript` before it exists. A generated result says `Chapters generated with <model> in <time>.` followed on the next line by `View YouTube chapters`. The source action is underlined, normal weight, and has no terminal punctuation. All three track video playback and bold the active chapter row.
+The Chapters presentation is source-independent: imported YouTube chapters, automatic Key moments, and generated timestamps use the same compact rows, copy control, seeking behavior, and small origin caption. A YouTube result ends with `Channel chapters.` followed on the next line by `View generated chapters` when the alternate result is cached, or `Generate chapters from transcript` before it exists. A generated result says `Chapters generated with <model> in <time>.` followed on the next line by `View channel chapters`. The source action is underlined, normal weight, and has no terminal punctuation. All three track video playback and bold the active chapter row.
 
 YouTube-owned `Transcript` and `Timeline` remain native surfaces. The extension observes in-panel tab changes and restores native content. YouTube's page-level `Show transcript` command is a special case: current desktop builds open a separate modern transcript engagement panel, so the stable window capture boundary routes that command through the real Transcript chip already present in the integrated `In this video` row. The adapter preserves extension ownership during the synthetic click and lets the existing native-tab listener transfer ownership on the next event-loop turn, matching a direct user click and preventing stacked panels. If that integrated chip is unavailable, the command falls through untouched.
 
@@ -211,16 +225,18 @@ The repository-wide complexity review and prioritized cleanup plan are documente
 
 The native extension:
 
-- parses the topic candidates
-- aligns each candidate to the nearest real transcript timestamp
-- removes duplicate timestamps
+- parses timestamp/title pairs using one implementation for ChatGPT, Grok and Gemini
+- accepts valid clock times from zero through the actual video duration
+- preserves model timestamp values, output order, duplicates and title lengths
+- normalizes display formatting without changing the numeric time
+- reports invalid clocks, missing titles and out-of-video rows with the original returned line; saves no partial result
 
 The content script shares one transcript fetch across timestamp generation, summary generation, and transcript copy. Timestamp and summary results are generated and cached independently per video and model/engine, so reopening either result does not start another matching job.
 
 ## Important Guardrails
 
 - Do not broaden `content.js` to all YouTube pages. Shorts and non-video pages have fragile layouts.
-- Do not let any model output final timestamps without code validation.
+- Preserve model timestamp values. Check clock syntax and actual video bounds; show invalid returned rows rather than silently dropping or moving them.
 - Do not add bundled generation credentials or a developer backend.
 - Be explicit in docs/privacy copy that transcript text is sent to the selected cloud provider for timestamp generation and optionally for summary generation.
 - Keep Apple Intelligence local and Apple Private Cloud Compute separate in UI/settings copy because local summary generation has no cloud quota while cloud experiments may have quota limits.
@@ -228,12 +244,12 @@ The content script shares one transcript fetch across timestamp generation, summ
 
 ## Tuning Knobs
 
-The main timestamp quality controls currently live in `CodexGenerationService.swift` and `GrokGenerationService.swift`:
+Chapter instructions are shared in `Shared/ProviderChapterPrompt.swift`; output parsing is shared in `Shared/ProviderTimestampText.swift`:
 
 - timestamp and summary model choices
 - timestamp prompt wording
-- transcript-time alignment tolerance
-- timestamp title cleanup and duplicate removal
+- clock parsing and actual video-duration boundaries
+- plain timestamp/title display and visible invalid-output errors
 
 The older local timestamp experiment controls still live in `AppleIntelligenceService.swift`:
 

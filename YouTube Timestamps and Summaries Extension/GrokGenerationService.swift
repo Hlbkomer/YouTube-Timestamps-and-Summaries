@@ -49,9 +49,7 @@ final class GrokGenerationService {
             self.label = label.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        var displayName: String {
-            label.isEmpty ? code : label
-        }
+
     }
 
     private struct TextResponse {
@@ -68,7 +66,8 @@ final class GrokGenerationService {
         transcript: String,
         model: String,
         languageCode: String = "",
-        languageLabel: String = ""
+        languageLabel: String = "",
+        durationSeconds: Double = 0
     ) async -> [String: Any] {
         return await generate(
             kind: "grokTimestamps",
@@ -76,27 +75,15 @@ final class GrokGenerationService {
             model: model,
             languageCode: languageCode,
             languageLabel: languageLabel,
-            instructions: "You create accurate YouTube chapter timestamps from transcripts.",
+            durationSeconds: durationSeconds,
+            instructions: ProviderChapterPrompt.instructions,
             prompt: { transcript, languageContext in
-                """
-                Create chronological YouTube chapter timestamps from this transcript.
-                \(Self.outputLanguageInstruction(languageContext: languageContext, outputName: "timestamp titles"))
-
-                Rules:
-                - Use only the bracketed transcript timestamps as the source of truth.
-                - Never invent, estimate, shift, or extrapolate times.
-                - Output only timestamp-title lines.
-                - Use MM:SS Title, or H:MM:SS Title after one hour.
-                - Create useful chapter-level topic changes across the whole video.
-                - Use concise natural chapter titles, not transcript quotes.
-                - Prefer the earliest transcript timestamp where a topic begins.
-
-                Transcript:
-                \(transcript)
-                """
+                ProviderChapterPrompt.prompt(
+                    transcript: transcript, languageCode: languageContext.code, languageLabel: languageContext.label
+                )
             },
-            normalize: { rawText, transcript in
-                ProviderTimestampText.cleaned(rawText, transcript: transcript)
+            normalize: { rawText, _ in
+                try ProviderTimestampText.parsed(rawText, durationSeconds: durationSeconds)
             },
             emptyResponseMessage: "Grok did not return usable timestamps."
         )
@@ -144,9 +131,10 @@ final class GrokGenerationService {
         model: String,
         languageCode: String,
         languageLabel: String,
+        durationSeconds: Double = 0,
         instructions: String,
         prompt: (String, LanguageContext) -> String,
-        normalize: (String, String) -> String,
+        normalize: (String, String) throws -> String,
         emptyResponseMessage: String
     ) async -> [String: Any] {
         let startedAt = Date()
@@ -165,6 +153,7 @@ final class GrokGenerationService {
                 throw GrokGenerationError.unsupportedModel
             }
 
+            if kind == "grokTimestamps" { try ProviderTimestampText.requireDuration(durationSeconds) }
             let providerModel = GenerationSettings.grokProviderModelID(for: safeModel)
             let accessToken = try await authService.accessToken()
             logger.log("Starting Grok generation. kind=\(kind, privacy: .public) model=\(safeModel, privacy: .public) providerModel=\(providerModel, privacy: .public) transcriptLength=\(transcriptText.count, privacy: .public)")
@@ -175,7 +164,7 @@ final class GrokGenerationService {
                 model: providerModel,
                 emptyResponseMessage: emptyResponseMessage
             )
-            let text = normalize(response.text, transcriptText)
+            let text = try normalize(response.text, transcriptText)
             guard !text.isEmpty else {
                 throw GrokGenerationError.invalidResponse(emptyResponseMessage)
             }
@@ -424,12 +413,6 @@ final class GrokGenerationService {
         ]
     }
 
-    private static func outputLanguageInstruction(languageContext: LanguageContext, outputName: String) -> String {
-        guard !languageContext.displayName.isEmpty else {
-            return ""
-        }
-        return "The detected caption language is \(languageContext.displayName). Write the \(outputName) in \(languageContext.displayName)."
-    }
 
     private static func outputText(fromResponse response: [String: Any]) -> String {
         guard let outputItems = response["output"] as? [[String: Any]] else {

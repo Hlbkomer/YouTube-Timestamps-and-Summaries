@@ -7,6 +7,17 @@
 
 import Foundation
 
+/// Codex requests identify this app and retain the account header required by its backend.
+nonisolated enum CodexRequestHeaders {
+    static func apply(to request: inout URLRequest) {
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue(nil, forHTTPHeaderField: "version")
+        request.setValue("TimestampsSummariesForYT", forHTTPHeaderField: "originator")
+        request.setValue(GenerationSettings.providerUserAgent, forHTTPHeaderField: "User-Agent")
+    }
+}
+
 struct CodexDeviceLoginSession {
     let id: String
     let deviceAuthID: String

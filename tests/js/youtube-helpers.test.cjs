@@ -103,12 +103,14 @@ test("parseTimestamps parses common timestamp formats", () => {
         "00:00 Intro",
         "01:12 - Market Overview",
         "1:02:03 Deep Dive",
+        "100:00:00 Long video",
     ].join("\n"));
 
     assert.deepEqual(parsed, [
         { time: "00:00", label: "Intro", seconds: 0 },
         { time: "01:12", label: "Market Overview", seconds: 72 },
         { time: "1:02:03", label: "Deep Dive", seconds: 3723 },
+        { time: "100:00:00", label: "Long video", seconds: 360000 },
     ]);
 });
 

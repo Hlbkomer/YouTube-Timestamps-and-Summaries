@@ -11,32 +11,16 @@ final class GeminiGenerationService {
 
     func generateTimestamps(
         transcript: String, model: String,
-        languageCode: String = "", languageLabel: String = ""
+        languageCode: String = "", languageLabel: String = "",
+        durationSeconds: Double = 0
     ) async -> [String: Any] {
-        let language = languageLabel.isEmpty ? languageCode : languageLabel
-        let languageInstruction = language.isEmpty ? "" : "The detected caption language is \(language). Write the timestamp titles in \(language)."
         return await generate(
             kind: "geminiTimestamps", transcript: transcript, model: model,
-            languageCode: languageCode, languageLabel: languageLabel,
-            instructions: "You create accurate YouTube chapter timestamps from transcripts.",
-            prompt: """
-            Create chronological YouTube chapter timestamps from this transcript.
-            \(languageInstruction)
-
-            Rules:
-            - Use only the bracketed transcript timestamps as the source of truth.
-            - Never invent, estimate, shift, or extrapolate times.
-            - Output only timestamp-title lines.
-            - Use MM:SS Title, or H:MM:SS Title after one hour.
-            - Copy each timestamp exactly from a source cue, removing its brackets.
-            - Do not add bullets, numbering, bold, code fences, or commentary.
-            - Create useful chapter-level topic changes across the whole video.
-            - Use concise natural chapter titles, not transcript quotes.
-            - Prefer the earliest transcript timestamp where a topic begins.
-
-            Transcript:
-            \(transcript.trimmingCharacters(in: .whitespacesAndNewlines))
-            """
+            languageCode: languageCode, languageLabel: languageLabel, durationSeconds: durationSeconds,
+            instructions: ProviderChapterPrompt.instructions,
+            prompt: ProviderChapterPrompt.prompt(
+                transcript: transcript, languageCode: languageCode, languageLabel: languageLabel
+            )
         )
     }
 
@@ -58,7 +42,7 @@ final class GeminiGenerationService {
 
     private func generate(
         kind: String, transcript: String, model: String,
-        languageCode: String, languageLabel: String, instructions: String, prompt: String
+        languageCode: String, languageLabel: String, durationSeconds: Double = 0, instructions: String, prompt: String
     ) async -> [String: Any] {
         let started = Date()
         let requestedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -73,6 +57,7 @@ final class GeminiGenerationService {
             guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw GeminiAPIError.requestFailed("This video does not have an available transcript.")
             }
+            if kind == "geminiTimestamps" { try ProviderTimestampText.requireDuration(durationSeconds) }
             let response = try await client.generate(instructions: instructions, prompt: prompt, model: safeModel)
             let returnedModel = response.modelVersion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let resolvedModel = returnedModel.isEmpty ? safeModel : returnedModel
@@ -81,9 +66,13 @@ final class GeminiGenerationService {
             debug["engineLabel"] = engineLabel
             debug["responseTextLength"] = response.text.count
             for (key, value) in response.metrics { debug[key] = value }
-            let text = kind == "geminiTimestamps"
-                ? ProviderTimestampText.cleanedGemini(response.text, transcript: transcript)
-                : response.text
+            let text: String
+            if kind == "geminiTimestamps" {
+                debug["acceptedChapterCount"] = 0
+                text = try ProviderTimestampText.parsed(response.text, durationSeconds: durationSeconds)
+            } else {
+                text = response.text
+            }
             if kind == "geminiTimestamps" {
                 debug["acceptedChapterCount"] = text.split(whereSeparator: \.isNewline).count
             }
@@ -96,7 +85,7 @@ final class GeminiGenerationService {
         } catch {
             debug["durationMs"] = Int(Date().timeIntervalSince(started) * 1_000)
             // Transport errors are mapped to fixed messages before reaching here.
-            let message = error is GeminiAPIError
+            let message = error is GeminiAPIError || error is ProviderTimestampError
                 ? error.localizedDescription
                 : "The Gemini request could not be completed. Check your connection and API key."
             debug["detail"] = message

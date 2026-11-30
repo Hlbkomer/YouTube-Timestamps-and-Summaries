@@ -1,17 +1,17 @@
 # Native YouTube Panel Integration
 
-Updated: 2026-10-18
+Updated: 2026-11-29
 
 This note documents the implemented move from the extension-owned YouTube sidebar toward YouTube's native `In this video` engagement panel. The original investigation remains in [chapter-integration-investigation.md](chapter-integration-investigation.md); this file describes the current implementation.
 
 ## Goals
 
 - Prefer YouTube's native `In this video` panel when it exists.
-- Import YouTube's creator chapters, automatic chapters, and `Key moments` into the compact extension Chapters view by default.
+- Import YouTube's creator chapters, automatic chapters, and `Key moments` into the compact extension Chapters view by default. If absent, reuse the public GitHub Shared chapter record before generating. See [shared chapters](shared-chapters.md).
 - Generate our own transcript-based chapters when YouTube does not provide chapters, when the global setting says to always generate, or when the Chapters footer overrides the current video.
 - Keep `Summary` in the same native panel.
 - Reuse YouTube's native `Transcript` tab and hide the native `Timeline` chip in the integrated row.
-- Keep the old standalone sidebar as a fallback when the native panel is unavailable and a transcript is confirmed.
+- Keep the standalone sidebar as a fallback when the native panel is unavailable and a transcript or validated existing chapters are available.
 - Avoid patching YouTube player scrubber-bar internals.
 
 ## Code Map
@@ -42,7 +42,7 @@ Primary files:
 
 Key `content.js` state:
 
-- `state.timestampsSource`: distinguishes generated timestamps from `youtubeChapters`.
+- `state.timestampsSource`: distinguishes `generated`, `youtubeChapters` and `sharedChapters` chapter text.
 - `state.activeTab`: extension result kind, still `timestamps` or `summary` internally.
 - `state.nativeExtensionTab`: currently selected extension-owned native tab.
 - `state.nativeYouTubeTab`: currently selected YouTube-owned tab such as `transcript` or `timeline`.
@@ -161,12 +161,12 @@ If the native panel cannot be mounted, the extension falls back to the standalon
 
 Chapter source selection and chapter presentation are intentionally separate:
 
-- `View YouTube chapters` means “switch to timestamps and labels supplied by YouTube.” It does not mean “show YouTube's native card list.”
+- `View channel chapters` means “switch to timestamps and labels supplied by YouTube.” It does not mean “show YouTube's native card list.”
 - `Generate chapters from transcript` means the matching generated result does not exist yet and must be created with the selected provider.
 - `View generated chapters` means a matching generated result is already cached and switching does not start another provider request.
 - Both sources render through the same compact extension `Chapters` view, use the same timestamp-link behavior, copy control, scrolling, and active-row highlight.
-- Imported rows end with `Chapters provided by YouTube.` and, when timestamp generation is available, either `Generate chapters from transcript` or `View generated chapters` according to cache state. Copied imported rows end with `Chapters provided by YouTube.`
-- Generated rows use `Chapters generated with <model> in <time>.` When YouTube chapters were actually discovered, the caption adds a `View YouTube chapters` action.
+- Imported rows end with `Channel chapters.` and, when timestamp generation is available, either `Generate chapters from transcript` or `View generated chapters` according to cache state. Copied imported rows end with `Channel chapters.`
+- Generated rows use `Chapters generated with <model> in <time>.` When YouTube chapters were actually discovered, the caption adds a `View channel chapters` action.
 
 YouTube's chapter-like surface is treated first as a discovery signal and then as a data source. The extension does not hide that surface merely because a `Chapters` or `Key moments` label exists. It waits until one of these outcomes is stable:
 
@@ -272,10 +272,10 @@ The displayed result's `state.timestampsSource` is the rendering authority: `you
 
 Footer presentation follows these rules:
 
-- YouTube result with a connected timestamp provider and no matching generated cache: `Chapters provided by YouTube.` followed on the next line by `Generate chapters from transcript`
-- YouTube result with a matching cached result: `Chapters provided by YouTube.` followed on the next line by `View generated chapters`
+- YouTube result with a connected timestamp provider and no matching generated cache: `Channel chapters.` followed on the next line by `Generate chapters from transcript`
+- YouTube result with a matching cached result: `Channel chapters.` followed on the next line by `View generated chapters`
 - YouTube result without an available timestamp provider: show only the YouTube attribution
-- generated result with discovered YouTube rows: `Chapters generated with <model> in <time>.` followed on the next line by `View YouTube chapters`
+- generated result with discovered YouTube rows: `Chapters generated with <model> in <time>.` followed on the next line by `View channel chapters`
 - generated result without YouTube rows, or while native discovery is unresolved: show only the generation attribution
 - Summary captions never show a chapter source action
 
@@ -291,10 +291,10 @@ The chapter source preference lives in shared app-group settings as `generation.
 
 Supported values:
 
-- `preferNative`: use YouTube chapters when they exist, otherwise generate extension chapters.
-- `alwaysGenerate`: skip YouTube chapters and generate extension chapters for every supported video.
+- `preferNative`: prefer Channel chapters, then Shared chapters, then Generated chapters.
+- `alwaysGenerate`: skip Channel and Shared chapter reuse and generate chapters when a transcript, video duration and provider connection are available.
 
-Generated chapter timing still uses the existing validated timestamp path. Model output is not trusted directly; generated timestamp candidates are aligned back to real transcript cue times before rendering.
+Generated Chapters use the shared prompt and parser for ChatGPT, Grok and Gemini. Model timestamp values are preserved and checked against the actual video duration. Invalid clocks, missing titles or out-of-video rows show the offending returned line in an error, and no partial result is saved. There is no cue matching or timestamp alignment. See [the generation workflow](generation-workflow.md).
 
 ## Chapter Source Preference And Override
 
@@ -303,7 +303,7 @@ The companion app exposes the global chapter source preference. It remains the d
 The Chapters footer offers the valid alternate source for the current video:
 
 - `Generate chapters from transcript` / `View generated chapters`: select generated extension chapters for the current video session. The label reflects whether a matching cached result already exists and is omitted when timestamp generation is unavailable.
-- `View YouTube chapters`: select extracted YouTube chapters for the current video session. This action is omitted until usable native rows exist.
+- `View channel chapters`: select extracted YouTube chapters for the current video session. This action is omitted until usable native rows exist.
 
 Important implementation points:
 
@@ -496,7 +496,7 @@ When changing this area, test:
 - companion app chapter source setting
 - Safari popup contains Settings only and does not request `activeTab`
 - native result footer shows `Generate chapters from transcript` before generation and `View generated chapters` after the matching result is cached
-- generated result footer shows `View YouTube chapters` only when extracted YouTube rows exist
+- generated result footer shows `View channel chapters` only when extracted YouTube rows exist
 - chapter source footer is left-aligned with no blank line or preserved indentation before it
 - switching native -> generated -> native repeatedly preserves the correct rows, attribution, active highlight, and source action
 - without a connected timestamp provider, the native result remains intact and does not offer a generation action

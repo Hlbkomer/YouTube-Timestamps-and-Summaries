@@ -2,6 +2,8 @@
 
 This project can be distributed outside the Mac App Store as a signed and notarized macOS app.
 
+The current release is **1.24 (build 10)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.24-readiness.md). App Store publication remains separate. During future candidate preparation, download labels and the site release variable stay on the published version until the matching package is ready.
+
 The same sandboxed build is used for Developer ID and App Store distribution. Optional Grok access uses an explicit browser OAuth sign-in; it does not bundle or register a helper.
 
 ## Prerequisites
@@ -114,10 +116,10 @@ Users can install the app by dragging it onto the included `Applications` shortc
 
 When notarization is enabled, a successful script exit guarantees that the ticket was stapled and validated and that the final app passed Gatekeeper assessment. The script also extracts the finished public ZIP into local temporary storage outside cloud-managed project folders, verifies its app signature, confirms the `Applications` symlink target, and reruns stapler and Gatekeeper checks against that extracted copy. It unregisters the temporary host before cleanup because Gatekeeper can register it without launching it. The pre-notarization Gatekeeper result is informational because rejection is expected before a ticket exists.
 
-After a tested candidate is approved, committed, tagged, pushed, and verified, publish it with the matching public title and prepared notes. For example:
+After a tested candidate is approved, committed, verified and its tag is pushed, publish it with the matching public title and prepared notes. When the candidate updates website version links, publish the matching package before pushing the main-branch website changes. For example:
 
 ```bash
-VERSION="1.2"
+VERSION="1.24"
 gh release create "v$VERSION" \
   build/release/artifacts/Timestamps-and-Summaries-for-YT.zip \
   --title "$VERSION" \

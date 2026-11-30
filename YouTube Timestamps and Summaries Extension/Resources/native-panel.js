@@ -765,6 +765,7 @@
             return kind === "chapters"
                 && (
                     state().timestampsSource === "youtubeChapters"
+                    || state().timestampsSource === "sharedChapters"
                     || state().nativeChaptersOverridden
                     || deps.isTimestampChapterDiscoveryPending?.()
                 )

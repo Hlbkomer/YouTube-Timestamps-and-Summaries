@@ -1,8 +1,8 @@
 # GPT-6 Astra Support: 2026-09-19
 
-> **Superseded:** GPT-6 Astra support was later removed. The current ChatGPT/Codex picker offers only **GPT-6.1 Sol** and **GPT-6 Luna** (default); GPT-6 Astra and the GPT-5.x choices are no longer listed. This document is retained as a historical record of the 2026-09-19 validation only, and its Astra instructions no longer describe the app. See [model-catalog.md](model-catalog.md) for the current lineup.
+> **Superseded:** GPT-6 Astra support was later removed. The current ChatGPT/Codex picker offers **GPT-6.2 Sol**, **GPT-6.1 Terra** and **GPT-6 Luna** (default); GPT-6 Astra and the GPT-5.x choices are no longer listed. This document is retained as a historical record of the 2026-09-19 validation only, and its Astra instructions no longer describe the app. See [model-catalog.md](model-catalog.md) for the current lineup.
 
-Version 1.2 remains unpublished. This follow-up adds a model choice and tests compatibility; it does not authorize commit, tagging, pushing, website deployment, or release packaging.
+At the time of this September 19 record, version 1.2 was unpublished. The follow-up added a model choice and tested compatibility; it does not authorize commit, tagging, pushing, website deployment, or release packaging.
 
 ## Current Usage And Target Mapping
 

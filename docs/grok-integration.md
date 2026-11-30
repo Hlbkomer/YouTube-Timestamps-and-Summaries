@@ -1,5 +1,9 @@
 # Grok Integration Notes
 
+## Chapter output parsing
+
+Grok uses the same `ProviderTimestampText.parsed` implementation as ChatGPT and Gemini. It keeps the model's timestamp values and accepts valid clock/title pairs within the actual video duration. Common formatting is tolerated. The former exact transcript-cue check is removed. There is no timestamp snapping, chapter-count or title-length ceiling, sorting or duplicate removal. Missing video duration stops generation before the provider request, with a retry message. Invalid model timestamp rows are shown with their returned text in an error, and no partial result is saved. Chapters render as plain timestamp/title rows. All three providers also use the same system instruction and chapter prompt from `Shared/ProviderChapterPrompt.swift`, with the previous ChatGPT/Grok wording. See [the generation workflow](generation-workflow.md).
+
 ## Purpose
 
 Grok support uses the person's own xAI/SuperGrok sign-in. It is not an xAI API-key integration and does not invoke the Grok command-line client.
@@ -115,4 +119,4 @@ The official pricing page also listed three old 4.20 text model identifiers: `gr
 
 ## Regression Check
 
-Before a release, run one fresh xAI authorization through Safari. Success requires Safari to display the local completion page, the app to change to `Grok is connected.`, and a generated request to succeed without pasting the callback. If a failure recurs, first verify that the manual completion path still works, then capture the `GrokOAuthCallback` unified-log category; those logs record listener/connection/response stages without recording OAuth state or authorization codes. Keep any further work contained to the app process: do not introduce a helper, Login Item, or system-wide service merely to work around the callback.
+Before a release, run one fresh xAI authorization through Safari. Success requires Safari to display the local completion page, the app to change to `Grok is connected.`, and a generated request to succeed without pasting the callback. If a failure recurs, first verify that the manual completion path still works, then capture the `OAuthCallback` unified-log category; those logs record listener/connection/response stages without recording OAuth state or authorization codes. Keep any further work contained to the app process: do not introduce a helper, Login Item, or system-wide service merely to work around the callback.

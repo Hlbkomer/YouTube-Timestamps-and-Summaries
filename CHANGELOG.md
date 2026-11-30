@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.24: 2026-11-30
+
+- Add Shared chapters from a public GitHub library, reusing prepared chapter text before starting a model request. Use the source names Channel chapters, Shared chapters and Generated chapters.
+- Use one shared chapter prompt for ChatGPT, Grok and Gemini, with the existing ChatGPT/Grok wording and no Gemini-specific extra rules.
+- Simplify chapter parsing for ChatGPT, Grok and Gemini: preserve model times and check valid clocks and actual video duration. Remove cue matching, timestamp snapping and arbitrary output limits. Show invalid chapter output with its returned line instead of silently dropping it.
+- Keep Codex device-code sign-in and identify generation requests with this app's own name and version. The official ChatGPT plan-usage preview is preserved separately for future work.
+- Fix browser callback cancellation in the Grok loopback listener.
+- Remove the unpublished comment-scanning prototype. Read one known Shared chapter file per video without GitHub credentials, transcript uploads or additional Safari website permissions.
+- Update setup, privacy, release and App Store drafts for the active connections and Shared chapter library. Model choices, defaults, low thinking and descending cost order are unchanged.
+
 ## v1.23: 2026-11-29
 
 - Fix reading transcripts from YouTube's newer transcript layout when direct caption requests fail. Report retrieval failures without claiming that a visible transcript does not exist.

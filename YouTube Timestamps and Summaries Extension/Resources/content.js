@@ -15,6 +15,7 @@ const {
     renderSummaryHTML: renderFormattedSummaryHTML,
 } = globalThis.YouTubeTimestampsHelpers;
 const chapterState = globalThis.YouTubeTimestampsChapterState;
+const sharedChapters = globalThis.YouTubeTimestampsSharedChapters;
 const contentState = globalThis.YouTubeTimestampsContentState;
 const transcriptOrchestration = globalThis.YouTubeTimestampsTranscriptOrchestrator;
 const {
@@ -195,6 +196,11 @@ let state = {
         summary: false,
     },
 };
+const sharedChapterLookup = sharedChapters.createLookup({
+    request: (videoId) => sendMessageWithTimeout({ type: "ai:getSharedChapters", videoId }, 5000),
+    getDuration: (videoKey) => Number((playerResponseForVideo(videoKey) || getInitialPlayerResponse(videoKey))?.videoDetails?.lengthSeconds || 0),
+});
+const sharedChapterRequests = new Map();
 const videoRetention = contentState.createVideoRetention(
     VIDEO_SESSION_CACHE_LIMIT,
     evictVideoSession
@@ -393,8 +399,12 @@ function canStartGeneration(kind) {
     return false;
 }
 
+function hasReusedChapterResult() {
+    return state.timestampsSource === "youtubeChapters" || state.timestampsSource === "sharedChapters";
+}
+
 function defaultActiveTab() {
-    if (state.timestampsSource === "youtubeChapters") {
+    if (hasReusedChapterResult()) {
         return "timestamps";
     }
 
@@ -448,6 +458,8 @@ function evictVideoSession(videoKey) {
     timedTextTrackCache.delete(videoKey);
     innertubePlayerTrackCache.delete(videoKey);
     nativeChapterCache.delete(videoKey);
+    sharedChapterLookup.forget(videoKey);
+    sharedChapterRequests.delete(videoKey);
     nativeChapterDetectionByVideoKey.delete(videoKey);
     chapterSourceOverrideByVideoKey.delete(videoKey);
 
@@ -851,7 +863,7 @@ function normalizedChapterPreference(value) {
 }
 
 function normalizedChapterSourceOverride(value) {
-    return value === "generated" || value === "native" ? value : "";
+    return value === "generated" || value === "native" || value === "shared" ? value : "";
 }
 
 function chapterSourceOverride(videoKey = currentVideoKey || getVideoKey() || "") {
@@ -1048,7 +1060,7 @@ function shouldGenerateChaptersInsteadOfNative(videoKey = currentVideoKey || get
         return true;
     }
 
-    if (override === "native") {
+    if (override === "native" || override === "shared") {
         return false;
     }
 
@@ -1057,7 +1069,7 @@ function shouldGenerateChaptersInsteadOfNative(videoKey = currentVideoKey || get
 
 function shouldWaitForNativeChapterDetection(videoKey = currentVideoKey || getVideoKey() || "") {
     return !shouldGenerateChaptersInsteadOfNative(videoKey)
-        && nativeChapterDetectionStatus(videoKey) === "pending";
+        && (nativeChapterDetectionStatus(videoKey) === "pending" || sharedChapterLookup.status(videoKey) === "pending");
 }
 
 function isTimestampChapterDiscoveryPending(videoKey = currentVideoKey || getVideoKey() || "") {
@@ -1084,6 +1096,8 @@ function applyNativeChaptersIfAvailable(videoKey = currentVideoKey || getVideoKe
         !videoKey
         || state.timestampsSource === "youtubeChapters"
         || state.timestampsSource === "generated"
+        || state.timestampsSource === "sharedChapters"
+        || chapterSourceOverride(videoKey) === "shared"
     ) {
         return false;
     }
@@ -1093,14 +1107,48 @@ function applyNativeChaptersIfAvailable(videoKey = currentVideoKey || getVideoKe
         return false;
     }
 
+    return applyReusedChapters(videoKey, chapters, "youtubeChapters", "YouTube");
+}
+
+function applySharedChaptersIfAvailable(videoKey = watchVideoKey()) {
+    if (!videoKey || videoKey !== watchVideoKey() || shouldGenerateChaptersInsteadOfNative(videoKey)
+        || state.timestampsText || nativeChapterDetectionStatus(videoKey) === "pending") return false;
+    const shared = sharedChapterLookup.peek(videoKey);
+    if (!shared) return false;
+    return applyReusedChapters(videoKey, shared.chapters, "sharedChapters", "Shared chapters");
+}
+
+function prefetchSharedChapters(videoKey = watchVideoKey()) {
+    if (!videoKey || document.hidden || shouldGenerateChaptersInsteadOfNative(videoKey)
+        || state.timestampsText || nativeChapterCache.has(videoKey)) return null;
+    if (sharedChapterLookup.status(videoKey) === "available") {
+        if (applySharedChaptersIfAvailable(videoKey)) scheduleNativePanelRefresh();
+        return null;
+    }
+    if (sharedChapterLookup.status(videoKey) === "unavailable") return null;
+    if (sharedChapterRequests.has(videoKey)) return sharedChapterRequests.get(videoKey);
+    const lookup = sharedChapterLookup.get(videoKey);
+    if (sharedChapterLookup.status(videoKey) === "unknown") return lookup;
+    const request = lookup.then(() => {
+        if (videoKey !== watchVideoKey()) return;
+        applyNativeChaptersIfAvailable(videoKey) || applySharedChaptersIfAvailable(videoKey);
+        scheduleNativePanelRefresh();
+    }).finally(() => {
+        if (sharedChapterRequests.get(videoKey) === request) sharedChapterRequests.delete(videoKey);
+    });
+    sharedChapterRequests.set(videoKey, request);
+    return request;
+}
+
+function applyReusedChapters(videoKey, chapters, source, author) {
     const wasGeneratingTimestamps = state.isLoading.timestamps;
     state.timestampsText = nativeChaptersText(chapters);
-    state.timestampsSource = "youtubeChapters";
+    state.timestampsSource = source;
     state.errors.timestamps = "";
     state.debug.timestamps = "";
     state.isLoading.timestamps = false;
     state.generationDurationsMs.timestamps = 0;
-    state.generationEngineLabels.timestamps = "YouTube";
+    state.generationEngineLabels.timestamps = author;
     if (!state.userSelectedTab) {
         state.activeTab = "timestamps";
         const nativeMount = nativePanel.getMount();
@@ -1114,7 +1162,7 @@ function applyNativeChaptersIfAvailable(videoKey = currentVideoKey || getVideoKe
     clearPendingGeneration(videoKey, "timestamps");
     logDebug(
         "timestamps",
-        `chapters: using ${chapters.length} YouTube chapter${chapters.length === 1 ? "" : "s"}`
+        `chapters: using ${chapters.length} chapter${chapters.length === 1 ? "" : "s"} from ${author}`
     );
 
     return true;
@@ -2427,11 +2475,9 @@ function getPanelMount() {
         return null;
     }
 
-    // The standalone surface exists only to present transcript-backed
-    // generation. If YouTube has no native In this video shell, wait for the
-    // one shared transcript detector and mount only after it succeeds. A
-    // terminal miss leaves the page untouched instead of showing an error-only
-    // extension sidebar.
+    // Without a native shell, show the sidebar only for usable transcript
+    // content or validated existing chapters. A failed shared chapter lookup alone
+    // must never create an empty or error-only sidebar.
     const videoKey = watchVideoKey();
     if (transcriptOrchestrator.status(videoKey) === "unknown") {
         // Initial discovery can be skipped while Safari keeps a background tab
@@ -2442,7 +2488,7 @@ function getPanelMount() {
             force: true,
         });
     }
-    if (!transcriptOrchestrator.hasAvailableTranscript(videoKey)) {
+    if (!transcriptOrchestrator.hasAvailableTranscript(videoKey) && !hasReusedChapterResult()) {
         return null;
     }
 
@@ -2595,6 +2641,7 @@ function cleanupNonWatchPage() {
         response: null,
     };
     currentVideoKey = null;
+    sharedChapterLookup.cancelExcept("");
     resetPanelState();
     removePanel();
 
@@ -2644,7 +2691,10 @@ function copiedAttribution(kind) {
     }
 
     if (isTimestampTab(kind) && state.timestampsSource === "youtubeChapters") {
-        return "Chapters provided by YouTube.";
+        return "Channel chapters.";
+    }
+    if (isTimestampTab(kind) && state.timestampsSource === "sharedChapters") {
+        return "Shared chapters.";
     }
 
     return isTimestampTab(kind)
@@ -2687,7 +2737,7 @@ function copyButtonLabel(kind) {
             return "Copied summary";
         }
 
-        return state.timestampsSource === "youtubeChapters" ? "Copied chapters" : "Copied timestamps";
+        return hasReusedChapterResult() ? "Copied chapters" : "Copied timestamps";
     }
 
     if (kind === "transcript") {
@@ -2698,7 +2748,7 @@ function copyButtonLabel(kind) {
         return "Copy summary";
     }
 
-    return state.timestampsSource === "youtubeChapters" ? "Copy chapters" : "Copy timestamps";
+    return hasReusedChapterResult() ? "Copy chapters" : "Copy timestamps";
 }
 
 function copyIcon(copied = false) {
@@ -2752,7 +2802,10 @@ function copyTextForKind(kind) {
 
 function resultCaption(kind) {
     if (isTimestampTab(kind) && state.timestampsSource === "youtubeChapters") {
-        return "Chapters provided by YouTube.";
+        return "Channel chapters.";
+    }
+    if (isTimestampTab(kind) && state.timestampsSource === "sharedChapters") {
+        return "Shared chapters.";
     }
 
     const durationMs = state.generationDurationsMs[kind];
@@ -2771,7 +2824,7 @@ function chapterSourceSwitch(kind) {
         return null;
     }
 
-    if (state.timestampsSource === "youtubeChapters" && canGenerateTimestamps()) {
+    if (hasReusedChapterResult() && canGenerateTimestamps()) {
         const hasCachedGeneratedChapters = Boolean(
             cachedGenerationResult(watchVideoKey(), "timestamps")?.text
         );
@@ -2789,9 +2842,13 @@ function chapterSourceSwitch(kind) {
     if (state.timestampsSource === "generated" && hasNativeYouTubeChapters()) {
         return {
             source: "native",
-            label: "View YouTube chapters",
-            title: "View the chapters provided by YouTube for this video",
+            label: "View channel chapters",
+            title: "View channel chapters for this video",
         };
+    }
+
+    if (state.timestampsSource === "generated" && sharedChapterLookup.peek(watchVideoKey())) {
+        return { source: "shared", label: "View shared chapters", title: "View shared chapters for this video" };
     }
 
     return null;
@@ -2995,7 +3052,7 @@ function renderEmptyState(kind) {
 function renderTimestampChapterDiscoveryState() {
     return `
         <div class="surface state-surface">
-            <div class="state-copy">Checking for YouTube chapters...</div>
+            <div class="state-copy">Checking for existing chapters...</div>
         </div>
     `;
 }
@@ -3184,6 +3241,9 @@ function resultScrollSurface(root) {
 }
 
 function renderActiveContent() {
+    if (state.activeTab === "timestamps" && isTimestampChapterDiscoveryPending()) {
+        return renderTimestampChapterDiscoveryState();
+    }
     const statusGatesActiveTab = (state.activeTab === "timestamps" && !canGenerateTimestamps() && !state.timestampsText)
         || (state.activeTab === "summary" && (
             !canGenerateSummary()
@@ -3775,7 +3835,7 @@ async function performStatusRefresh() {
     const chapterPreferenceChanged = nextChapterPreference !== previousChapterPreference;
     syncGeneratedChapterOverrideState();
     const statusVideoKey = currentVideoKey || getVideoKey() || "";
-    if (chapterPreferenceChanged && state.nativeChaptersOverridden && state.timestampsSource === "youtubeChapters") {
+    if (chapterPreferenceChanged && state.nativeChaptersOverridden && hasReusedChapterResult()) {
         resetTimestampResultForChapterSourceChange(statusVideoKey);
         state.nativeExtensionTab = "timestamps";
         state.nativeYouTubeTab = "";
@@ -3783,11 +3843,11 @@ async function performStatusRefresh() {
         chapterPreferenceChanged
         && !state.nativeChaptersOverridden
         && state.timestampsSource === "generated"
-        && hasNativeYouTubeChapters(statusVideoKey)
+        && (hasNativeYouTubeChapters(statusVideoKey) || sharedChapterLookup.peek(statusVideoKey))
     ) {
         resetTimestampResultForChapterSourceChange(statusVideoKey);
         state.userSelectedTab = false;
-        applyNativeChaptersIfAvailable(statusVideoKey);
+        applyNativeChaptersIfAvailable(statusVideoKey) || applySharedChaptersIfAvailable(statusVideoKey);
         state.userSelectedTab = true;
     }
     if (!state.userSelectedTab) {
@@ -3876,9 +3936,8 @@ async function switchVideoChapterSource(source = "generated") {
         return false;
     }
 
-    if (nextSource === "native" && !hasNativeYouTubeChapters(videoKey)) {
-        return false;
-    }
+    if (nextSource === "native" && !hasNativeYouTubeChapters(videoKey)) return false;
+    if (nextSource === "shared" && !sharedChapterLookup.peek(videoKey)) return false;
 
     if (nextSource) {
         chapterSourceOverrideByVideoKey.set(videoKey, nextSource);
@@ -3897,7 +3956,7 @@ async function switchVideoChapterSource(source = "generated") {
         state.userSelectedTab = false;
         state.nativeExtensionTab = "";
         state.nativeYouTubeTab = "chapters";
-        applyNativeChaptersIfAvailable(videoKey);
+        applyNativeChaptersIfAvailable(videoKey) || applySharedChaptersIfAvailable(videoKey);
     }
 
     await ensurePanel();
@@ -3955,7 +4014,8 @@ async function maybeAutogenerateAnalysis() {
         return;
     }
 
-    applyNativeChaptersIfAvailable();
+    applyNativeChaptersIfAvailable() || applySharedChaptersIfAvailable();
+    prefetchSharedChapters();
     prefetchTranscript();
 
     const kinds = automaticGenerationKinds({
@@ -4050,6 +4110,11 @@ async function requestGeneration(kind) {
     }
 
     const videoKey = currentVideoKey || getVideoKey() || "";
+    if (kind === "timestamps") {
+        await prefetchSharedChapters(videoKey);
+        if (videoKey !== watchVideoKey() || activeText(kind)) return;
+        if (applyNativeChaptersIfAvailable(videoKey) || applySharedChaptersIfAvailable(videoKey)) { render(); return; }
+    }
     if (kind === "timestamps" && shouldWaitForNativeChapterDetection(videoKey)) {
         return;
     }
@@ -4133,6 +4198,15 @@ async function generate(kind) {
         trackKind: transcript?.trackKind || "",
         ...providerVideoMetadata(playerResponseForVideo(videoKey)),
     };
+    // Video details are preferred. The main media element is a fallback once
+    // loaded, excluding pre-roll advertisements from the duration check.
+    if (kind === "timestamps" && !transcriptMetadata.durationSeconds) {
+        const player = document.querySelector("#movie_player:not(.ad-showing)");
+        const duration = Number(player?.querySelector("video")?.duration);
+        if (Number.isFinite(duration) && duration > 0) {
+            transcriptMetadata.durationSeconds = Math.floor(duration);
+        }
+    }
     const generationTimeoutMs = generationTimeoutForTranscript(requestTranscript);
 
     logDebug(kind, `timeout budget: ${Math.round(generationTimeoutMs / 1000)}s`);
@@ -4424,9 +4498,11 @@ async function reconcilePanel() {
     }
 
     syncActiveChapterTracker();
-    if (applyNativeChaptersIfAvailable(nextVideoKey)) {
+    sharedChapterLookup.cancelExcept(nextVideoKey);
+    if (applyNativeChaptersIfAvailable(nextVideoKey) || applySharedChaptersIfAvailable(nextVideoKey)) {
         needsRender = true;
     }
+    prefetchSharedChapters(nextVideoKey);
     nativePanel.syncTabs();
 
     const mount = getPanelMount();
@@ -4445,7 +4521,7 @@ async function reconcilePanel() {
             // is still present.
             removePanel();
         }
-        if (!transcriptOrchestrator.hasAvailableTranscript(nextVideoKey)) {
+        if (!transcriptOrchestrator.hasAvailableTranscript(nextVideoKey) && !hasReusedChapterResult()) {
             removeStandalonePanels();
         }
         autogenerateAnalysisInBackground();

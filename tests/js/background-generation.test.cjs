@@ -15,7 +15,7 @@ function loadBackgroundSandbox(sendNativeMessage = async () => ({})) {
         browser: {
             runtime: {
                 onMessage: {
-                    addListener() {},
+                    addListener(handler) { sandbox.onMessageHandler = handler; },
                 },
                 sendNativeMessage,
             },
@@ -49,6 +49,20 @@ test("Apple summary redaction has one native source of truth", () => {
     assert.doesNotMatch(backgroundSource, /APPLE_SUMMARY_REDACTION_PATTERNS/);
     assert.doesNotMatch(backgroundSource, /function redactAppleSummaryTranscript/);
     assert.match(backgroundSource, /nativeTranscriptRedactions/);
+});
+
+test("shared chapter requests forward only a valid video ID to the native reader", async () => {
+    const sent = [];
+    const sandbox = loadBackgroundSandbox(async (app, message) => {
+        sent.push({ app, message });
+        return { ok: true, found: false };
+    });
+    await sandbox.onMessageHandler({ type: "ai:getSharedChapters", videoId: "9mFfyMWGKiw", transcript: "private", apiKey: "private" });
+    assert.equal(sent.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(sent[0].message)), { action: "getSharedChapters", videoId: "9mFfyMWGKiw" });
+    const invalid = await sandbox.onMessageHandler({ type: "ai:getSharedChapters", videoId: "../secret" });
+    assert.equal(invalid.ok, false);
+    assert.equal(sent.length, 1);
 });
 
 test("native generation diagnostics expose xAI latency and token usage", () => {
@@ -213,6 +227,27 @@ test("successful native generation jobs reach completion for every production ro
         }
         assert.deepEqual(actions, ["getGenerationSettings", testCase.expectedAction]);
         assert.doesNotMatch(completed.debug.messages, /background exception/);
+    }
+});
+
+test("chapter jobs forward actual duration to every provider without forwarding extra video context", async () => {
+    for (const [providerID, action] of [["openaiCodex", "generateCodexTimestamps"], ["xaiOAuth", "generateGrokTimestamps"], ["googleGemini", "generateGeminiTimestamps"]]) {
+        const sent = [];
+        const sandbox = loadBackgroundSandbox(async (_app, message) => {
+            sent.push(message);
+            if (message.action === "getGenerationSettings") return { ok: true, settings: { providerID, modelID: "test-model" } };
+            return { ok: true, text: "00:00 Intro\n02:31 Topic" };
+        });
+        const started = sandbox.startGenerateJob("selectedProviderTimestamps", "[00:00] Intro", 360000, {
+            durationSeconds: 300, videoTitle: "Local title", videoDescription: "Local description",
+        });
+        const result = await waitForBackgroundJob(sandbox, started.jobId);
+        assert.equal(result.status, "completed");
+        assert.equal(sent[1].action, action);
+        assert.equal(sent[1].durationSeconds, 300);
+        assert.equal(sent[1].videoTitle, undefined);
+        assert.equal(sent[1].videoDescription, undefined);
+        assert.equal(result.text, "00:00 Intro\n02:31 Topic");
     }
 });
 

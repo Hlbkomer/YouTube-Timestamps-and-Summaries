@@ -2,6 +2,10 @@
     box-sizing: border-box;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 :root {
     color-scheme: light dark;
     --bg: linear-gradient(180deg, rgba(16, 78, 139, 0.10), transparent 24%), #f7f6f2;

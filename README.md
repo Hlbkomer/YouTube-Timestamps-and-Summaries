@@ -2,9 +2,9 @@
 
 A Safari extension for YouTube chapters and summaries.
 
-Use YouTube’s chapters or generate them from the transcript. Click a chapter to jump to that point in the video. Read the summary beside YouTube’s Transcript tab.
+Use Channel chapters, reuse Shared chapters, or generate chapters from the transcript. Click a chapter to jump to that point in the video. Read the summary beside YouTube’s Transcript tab.
 
-[Download version 1.23](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip) · [Release notes](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.23) · [Website](https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/)
+[Download version 1.24](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip) · [Release notes](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.24) · [Website](https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/)
 
 ![Chapters in YouTube’s video panel, with example content](docs/readme-assets/youtube-sidebar.png)
 
@@ -16,12 +16,12 @@ Requires Safari on macOS 26.4 or later.
 2. Open the app and enable the extension in Safari Settings. Allow access to YouTube.
 3. Choose your chapter and summary models in the app.
 
-ChatGPT and Grok use subscription sign-in. Gemini uses your own Google AI Studio API key, with API usage billed to your Google project. Apple Intelligence can generate local summaries on a compatible Mac.
+ChatGPT and Grok use provider sign-in. ChatGPT connection details are in the [integration guide](docs/chatgpt-integration.md). Gemini uses your own Google AI Studio API key, with API usage billed to your Google project. Apple Intelligence can generate local summaries on a compatible Mac.
 
-Generated chapters and summaries need captions or a transcript and may contain mistakes. YouTube’s existing chapters work without connecting a provider.
+Generated chapters and summaries need captions or a transcript and may contain mistakes. Channel chapters and Shared chapters work without connecting a provider.
 
 ## Help and development
 
 [Setup and support](https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/support.html) · [Report a problem](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/issues) · [Privacy](https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/privacy.html)
 
-For contributors: [development guide](docs/development.md), [architecture](ARCHITECTURE.md), [changelog](CHANGELOG.md) and [release procedure](RELEASING.md).
+For contributors: [documentation index](docs/README.md), [development guide](docs/development.md), [architecture](ARCHITECTURE.md), [shared chapter design](docs/shared-chapters.md), [changelog](CHANGELOG.md) and [release procedure](RELEASING.md).

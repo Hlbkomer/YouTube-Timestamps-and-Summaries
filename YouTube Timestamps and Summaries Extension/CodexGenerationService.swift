@@ -43,20 +43,15 @@ final class CodexGenerationService {
             self.label = label.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        var displayName: String {
-            if !label.isEmpty {
-                return label
-            }
 
-            return code
-        }
     }
 
     func generateTimestamps(
         transcript: String,
         model: String,
         languageCode: String = "",
-        languageLabel: String = ""
+        languageLabel: String = "",
+        durationSeconds: Double = 0
     ) async -> [String: Any] {
         let startedAt = Date()
         let transcriptText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -72,6 +67,7 @@ final class CodexGenerationService {
                 throw CodexGenerationError.missingTranscript
             }
 
+            try ProviderTimestampText.requireDuration(durationSeconds)
             let accessToken = try await authService.accessToken()
             logger.log("Starting Codex timestamp generation. model=\(safeModel, privacy: .public) transcriptLength=\(transcriptText.count, privacy: .public)")
             let rawText = try await requestTimestamps(
@@ -80,7 +76,7 @@ final class CodexGenerationService {
                 model: safeModel,
                 languageContext: languageContext
             )
-            let cleanedText = cleanTimestamps(rawText, transcript: transcriptText)
+            let cleanedText = try ProviderTimestampText.parsed(rawText, durationSeconds: durationSeconds)
             guard !cleanedText.isEmpty else {
                 throw CodexGenerationError.generationFailed("ChatGPT did not return usable timestamps.")
             }
@@ -102,7 +98,7 @@ final class CodexGenerationService {
             ]
         } catch {
             let rawMessage = error.localizedDescription.isEmpty ? String(describing: error) : error.localizedDescription
-            let message = userFacingErrorMessage(rawMessage)
+            let message = error is ProviderTimestampError ? rawMessage : userFacingErrorMessage(rawMessage)
             logger.error("Codex timestamp generation failed. model=\(safeModel, privacy: .public) message=\(message, privacy: .private(mask: .hash))")
             return [
                 "ok": false,
@@ -204,36 +200,15 @@ final class CodexGenerationService {
         languageContext: LanguageContext
     ) async throws -> String {
         let rawText = try await requestCodexText(
-            instructions: "You create accurate YouTube chapter timestamps from transcripts.",
-            prompt: """
-            Create chronological YouTube chapter timestamps from this transcript.
-            \(outputLanguageInstruction(languageContext: languageContext, outputName: "timestamp titles"))
-
-            Rules:
-            - Use only the bracketed transcript timestamps as the source of truth.
-            - Never invent, estimate, shift, or extrapolate times.
-            - Output only timestamp-title lines.
-            - Use MM:SS Title, or H:MM:SS Title after one hour.
-            - Create useful chapter-level topic changes across the whole video.
-            - Use concise natural chapter titles, not transcript quotes.
-            - Prefer the earliest transcript timestamp where a topic begins.
-
-            Transcript:
-            \(transcript)
-            """,
+            instructions: ProviderChapterPrompt.instructions,
+            prompt: ProviderChapterPrompt.prompt(
+                transcript: transcript, languageCode: languageContext.code, languageLabel: languageContext.label
+            ),
             accessToken: accessToken,
             model: model,
             emptyResponseMessage: "ChatGPT returned an empty timestamp response."
         )
         return rawText
-    }
-
-    private func outputLanguageInstruction(languageContext: LanguageContext, outputName: String) -> String {
-        guard !languageContext.displayName.isEmpty else {
-            return ""
-        }
-
-        return "The detected caption language is \(languageContext.displayName). Write the \(outputName) in \(languageContext.displayName)."
     }
 
     private func userFacingErrorMessage(_ message: String) -> String {
@@ -269,11 +244,8 @@ final class CodexGenerationService {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 10 * 60
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        CodexRequestHeaders.apply(to: &request)
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("codex_cli_rs/0.0.0 (Timestamps & Summaries for YT)", forHTTPHeaderField: "User-Agent")
-        request.setValue("codex_cli_rs", forHTTPHeaderField: "originator")
 
         if let accountID = chatGPTAccountID(from: accessToken) {
             request.setValue(accountID, forHTTPHeaderField: "ChatGPT-Account-ID")
@@ -392,170 +364,6 @@ final class CodexGenerationService {
         return content.compactMap { part in
             (part["text"] as? String) ?? (part["content"] as? String)
         }.joined()
-    }
-
-    private func cleanTimestamps(_ text: String, transcript: String) -> String {
-        let transcriptTimes = transcriptCueTimes(from: transcript)
-        let maxTranscriptTime = transcriptTimes.last ?? 0
-        let lines = timestampLines(from: text).compactMap { line -> (seconds: Int, title: String)? in
-            let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-            guard parts.count == 2 else {
-                return nil
-            }
-
-            let generatedSeconds = secondsFromTimestamp(String(parts[0]))
-            guard generatedSeconds <= maxTranscriptTime + 10 else {
-                return nil
-            }
-
-            let alignedSeconds = nearestTranscriptTime(to: generatedSeconds, transcriptTimes: transcriptTimes) ?? generatedSeconds
-            guard abs(alignedSeconds - generatedSeconds) <= 20 else {
-                return nil
-            }
-
-            let title = cleanTimestampTitle(String(parts[1]))
-            guard !title.isEmpty, title.count <= 120 else {
-                return nil
-            }
-
-            return (alignedSeconds, title)
-        }
-
-        var seen = Set<Int>()
-        return lines
-            .sorted { $0.seconds < $1.seconds }
-            .compactMap { item -> String? in
-                guard seen.insert(item.seconds).inserted else {
-                    return nil
-                }
-                return "\(Self.formatTimestamp(seconds: item.seconds)) \(item.title)"
-            }
-            .joined(separator: "\n")
-    }
-
-    private func timestampLines(from text: String) -> [String] {
-        var result: [String] = []
-        var pendingTime: String?
-
-        for rawLine in text.split(whereSeparator: \.isNewline) {
-            let line = cleanGeneratedLine(String(rawLine))
-            if line.isEmpty {
-                continue
-            }
-
-            if line.hasPrefix("["), let closingBracketIndex = line.firstIndex(of: "]") {
-                let time = String(line[line.index(after: line.startIndex)..<closingBracketIndex])
-                let titleStart = line.index(after: closingBracketIndex)
-                let title = cleanTimestampTitle(String(line[titleStart...]))
-                if !title.isEmpty {
-                    result.append("\(normalizeTimestamp(time)) \(title)")
-                }
-                pendingTime = nil
-                continue
-            }
-
-            if line.range(of: #"^\d{1,2}:\d{2}(?::\d{2})?$"#, options: .regularExpression) != nil {
-                pendingTime = normalizeTimestamp(line)
-                continue
-            }
-
-            if let currentPendingTime = pendingTime {
-                let title = cleanTimestampTitle(line)
-                if !title.isEmpty {
-                    result.append("\(currentPendingTime) \(title)")
-                }
-                pendingTime = nil
-                continue
-            }
-
-            guard line.range(of: #"^\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—]\s*|\s+).+"#, options: .regularExpression) != nil else {
-                continue
-            }
-
-            let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-            guard parts.count == 2 else {
-                continue
-            }
-
-            let time = normalizeTimestamp(String(parts[0]).trimmingCharacters(in: CharacterSet(charactersIn: "-–— ")))
-            let title = cleanTimestampTitle(String(parts[1]))
-            if !title.isEmpty {
-                result.append("\(time) \(title)")
-            }
-        }
-
-        return result
-    }
-
-    private func transcriptCueTimes(from transcript: String) -> [Int] {
-        transcript
-            .split(whereSeparator: \.isNewline)
-            .compactMap { transcriptTimestampSeconds(from: String($0)) }
-            .sorted()
-    }
-
-    private func transcriptTimestampSeconds(from line: String) -> Int? {
-        guard let match = line.range(of: #"^\[(\d{1,2}:\d{2}(?::\d{2})?)\]"#, options: .regularExpression) else {
-            return nil
-        }
-
-        let matched = String(line[match])
-            .trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return secondsFromTimestamp(matched)
-    }
-
-    private func nearestTranscriptTime(to seconds: Int, transcriptTimes: [Int]) -> Int? {
-        transcriptTimes.min { first, second in
-            abs(first - seconds) < abs(second - seconds)
-        }
-    }
-
-    private func normalizeTimestamp(_ time: String) -> String {
-        let parts = time.split(separator: ":").map(String.init)
-        if parts.count == 3, parts[0] == "00" {
-            return String(time.dropFirst(3))
-        }
-        return time
-    }
-
-    private func cleanGeneratedLine(_ line: String) -> String {
-        line
-            .replacingOccurrences(of: #"^[\-\*•]\s*"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"^\d+[\.\)]\s+"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func cleanTimestampTitle(_ title: String) -> String {
-        title
-            .replacingOccurrences(of: #"^[\-\*•–—]\s*"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"^\d+[\.\)]\s+"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func secondsFromTimestamp(_ time: String) -> Int {
-        let parts = time.split(separator: ":").compactMap { Int($0) }
-        if parts.count == 2 {
-            return parts[0] * 60 + parts[1]
-        }
-
-        if parts.count == 3 {
-            return parts[0] * 3600 + parts[1] * 60 + parts[2]
-        }
-
-        return 0
-    }
-
-    private static func formatTimestamp(seconds: Int) -> String {
-        let safeSeconds = max(0, seconds)
-        let hours = safeSeconds / 3600
-        let minutes = (safeSeconds % 3600) / 60
-        let remainingSeconds = safeSeconds % 60
-
-        if hours > 0 {
-            return "\(hours):\(String(format: "%02d", minutes)):\(String(format: "%02d", remainingSeconds))"
-        }
-
-        return "\(String(format: "%02d", minutes)):\(String(format: "%02d", remainingSeconds))"
     }
 
     private func chatGPTAccountID(from accessToken: String) -> String? {

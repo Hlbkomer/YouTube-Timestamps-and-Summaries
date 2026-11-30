@@ -200,6 +200,18 @@ test("ChatGPT model reasoning policy reaches the common Chapters/Summary request
     assert.doesNotMatch(codexGenerationSource, /"(?:temperature|top_p|top_logprobs|prompt_cache_retention)"/);
 });
 
+test("all cloud providers share the chapter prompt, parser and duration checks", () => {
+    const gemini = fs.readFileSync(path.join(root, "Shared/GeminiGenerationService.swift"), "utf8");
+    for (const source of [gemini, codexGenerationSource, grokGenerationSource]) {
+        assert.match(source, /ProviderTimestampText\.parsed\([^\n]+durationSeconds: durationSeconds\)/);
+        assert.match(source, /ProviderTimestampText\.requireDuration\(durationSeconds\)/);
+        assert.match(source, /instructions: ProviderChapterPrompt\.instructions/);
+        assert.match(source, /ProviderChapterPrompt\.prompt\(/);
+        assert.doesNotMatch(source, /Create chronological YouTube chapter timestamps/);
+        assert.doesNotMatch(source, /ProviderTimestampText\.(?:aligned|cleaned)\(/);
+    }
+});
+
 test("Grok 4.5 through 4.7 low reasoning is enforced at the final request boundary", () => {
     assert.equal(
         (grokGenerationSource.match(/https:\/\/api\.x\.ai\/v1\/responses/g) || []).length,

@@ -1,231 +1,124 @@
-# App Store Connect Copy
+# App Store Connect copy for 1.24
 
-This file is a working draft for App Store Connect.
+Prepared November 29, 2026 for version **1.24, build 10**. These are local submission drafts. Nothing has been entered, uploaded or submitted to App Store Connect. The old 1.2/build 8 package is superseded and must not be uploaded for this candidate.
 
-Status note: the current build can show YouTube-provided chapters without sign-in and can generate Apple Intelligence summaries locally when that Summary model is selected. ChatGPT or Grok sign-in is optional and unlocks transcript-generated chapters plus provider summaries. Re-check App Review, privacy, and third-party-service wording before submitting this version.
+Apple's public listing API was checked on November 29, 2026: the US listing is free, at **1.0.4**, with `currentVersionReleaseDate` **May 11, 2026**. This cumulative copy covers the skipped GitHub releases. The live listing is [Timestamps & Summaries for YT](https://apps.apple.com/us/app/timestamps-summaries-for-yt/id6763356148?mt=12).
 
-It is based on the current app behavior and Apple’s current App Store Connect requirements for:
+The release checklist and outstanding user tests are in [docs/release-1.24-readiness.md](docs/release-1.24-readiness.md). Private reviewer contact details and final privacy answers remain account-owner inputs at submission time.
 
-- app information
-- platform version metadata
-- App Review information
-- App Privacy disclosures
+## App information
 
-Use this as a working draft, not as legal advice.
+| Field | Prepared value |
+| --- | --- |
+| Name | Timestamps & Summaries for YT |
+| Subtitle | Safari Extension for YouTube |
+| Primary category | Productivity |
+| Secondary category | Utilities |
+| Version | 1.24 |
+| Build | 10, after a new App Store distribution export |
+| Price | Keep the existing free listing |
+| Copyright | 2026 Matus Vojtek |
+| Support URL | https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/support.html |
+| Marketing URL | https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/ |
+| Privacy Policy URL | https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/privacy.html |
+| Privacy Choices URL | https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/privacy.html#user-choices |
 
-## App Information
+Use the existing app record and SKU. Do not create a replacement listing.
 
-### Name
+## What's New in Version 1.24
 
-`Timestamps & Summaries for YT`
+Paste [docs/app-store-whats-new-1.24.txt](docs/app-store-whats-new-1.24.txt). It is cumulative from the older App Store release, rather than only describing the changes since GitHub 1.23.
 
-### Subtitle
+## Promotional text
 
-`Safari Extension for YouTube`
+YouTube chapters and summaries in Safari. Reuse Shared chapters or choose Apple Intelligence, ChatGPT, Grok or Gemini.
 
-### Primary category
+## Description
 
-`Productivity`
+Get chapters and summaries beside YouTube videos in Safari.
 
-### Secondary category
+Chapters and Summary appear in YouTube's “In this video” panel alongside Transcript. A sidebar is available when that panel is absent and usable content exists. Click a chapter to jump to that moment and follow the active chapter as the video plays.
 
-`Utilities`
+- Channel chapters supplied through YouTube
+- Shared chapters prepared in advance and reused from the public library
+- Generated chapters from the transcript using your selected model
+- Summaries with Apple Intelligence on your Mac or your selected cloud model
+- Separate model choices for chapters and summaries
+- Copy chapters, summaries and transcripts
+- Generation notes showing the model and elapsed time
 
-### Privacy Policy URL
+The companion app handles connections and generation settings. Channel chapters and Shared chapters need no provider account. Shared chapter coverage is limited to published records. Apple Intelligence summaries need no cloud-provider connection on a compatible Mac.
 
-`https://hlbkomer.github.io/privacy.html`
+ChatGPT uses Codex device-code sign-in. Grok uses your provider sign-in. Gemini requires your own Google AI Studio API key, with API usage billed to your Google project. Account and model availability depend on the provider. No developer-operated application server or database is used.
 
-### Support URL
+Requires Safari on macOS 26.4 or later. Generated chapters and summaries need captions or an available transcript. Local summaries require Apple Intelligence enabled on a compatible Mac. Cloud generation requires a connected provider.
 
-Recommended:
+Shared chapter lookups request a public GitHub Pages file using the video ID. The privacy policy explains this and the optional provider data flows. Generated content can be incomplete or inaccurate.
 
-`https://hlbkomer.github.io/`
+## Keywords
 
-Current support contact shown on the page:
+chapters,transcript,video notes,study,learning,navigation
 
-- `hlbkomer@gmail.com`
+## App Review information
 
-The page also links to the GitHub issue tracker.
+**Sign-in required:** No for the account-free review path below. No app-specific account is required. ChatGPT, Grok and Gemini are optional provider connections. Do not provide personal provider credentials as a demo account.
 
-### Marketing URL
+**Contact details:** The owner must supply the reviewer first/last name, email and phone in App Store Connect. These private fields are not copied into public files.
 
-`https://hlbkomer.github.io/`
-
-### Copyright
-
-Suggested first draft:
-
-`2026 Matus Vojtek`
-
-### SKU
-
-Suggested internal SKU:
-
-`timestamps-summaries-yt-mac-001`
-
-## Version Metadata
-
-### Promotional Text
-
-Generate clean timestamps and short summaries for supported YouTube videos directly in Safari.
-
-### Description
-
-Timestamps & Summaries for YT helps you create quick video notes for supported YouTube videos in Safari.
-
-Use the Safari extension to generate:
-
-- chronological timestamps
-- short video summaries
-
-The app includes a lightweight macOS companion app for enabling the Safari extension, optionally signing in with ChatGPT or Grok, and choosing generation settings. The Safari extension shows chapters and summaries automatically on supported video pages.
-
-Features:
-
-- native-looking Chapters and Summary tabs inside YouTube's `In this video` panel, with a transcript-backed standalone fallback when that panel is unavailable
-- one compact chapter format for YouTube creator chapters, automatic Key moments, and generated chapters
-- an inline source action for switching between YouTube and generated chapters when both are available
-- clickable timestamp links that jump to the right moment
-- transcript-based generation
-- Apple Intelligence summaries on your Mac without provider sign-in
-- optional ChatGPT/Codex or Grok generation through the user's account
-- no API key or developer backend required
-
-Important notes:
-
-- requires Safari on macOS 26.4 or later
-- generated chapters and cloud summaries require the selected provider to be connected
-- Apple Intelligence summaries require Apple Intelligence enabled on a compatible Mac
-- videos need captions or an available transcript
-- generated output may be incomplete or inaccurate
-
-### Keywords
-
-Suggested keyword string:
-
-`timestamps,summary,video notes,safari,transcript,youtube`
-
-Note:
-
-Apple says you should not duplicate your app name or other app/company names in keywords. If review gets picky about `youtube` here, remove it first.
-
-## App Review Information
-
-### Contact information
-
-Fill with your real details in App Store Connect:
-
-- first name
-- last name
-- email
-- phone number
-
-### Sign-in required
-
-`No`
-
-The app can show chapters already provided by YouTube without sign-in. It can also generate summaries with Apple Intelligence without provider sign-in when Apple Intelligence is selected. ChatGPT or Grok sign-in is optional and unlocks transcript-generated chapters plus provider summaries.
-
-### Demo account
-
-Provide an account only if Apple requests one. Do not include personal credentials in public repository files.
-
-### Review Notes
-
-Suggested review note:
+### Review notes
 
 ```text
-This app is a macOS container app for a Safari web extension.
+This app contains a Safari web extension for macOS 26.4 or later. Both native targets are sandboxed. No command-line client, Login Item or background helper is installed.
 
-The extension adds Chapters and Summary tabs to YouTube's `In this video` panel when available, with a standalone sidebar fallback when a usable transcript exists. Pages with neither the native panel nor a transcript are left unchanged. Existing YouTube chapters and Key moments require no sign-in. Apple Intelligence can generate summaries locally without provider sign-in when it is selected as the Summary model. ChatGPT or Grok sign-in is optional and unlocks generated chapters plus provider-powered summaries.
+Review without a provider account:
+1. Launch the macOS app, click Open Safari Extension Settings, enable the extension and allow access to YouTube.
+2. Leave Chapters set to Prefer existing chapters when available.
+3. Open https://www.youtube.com/watch?v=9mFfyMWGKiw in Safari. This public example has a pre-generated Shared chapter record. The extension displays its clickable chapters beside the video. The public library is at https://hlbkomer.github.io/YouTube-Shared-Chapters/chapters/9mFfyMWGKiw.json.
+4. YouTube-provided chapters on other supported videos are displayed as Channel chapters. Both Channel chapters and Shared chapters work without signing in.
+5. On a compatible Mac with Apple Intelligence enabled, select Apple Intelligence as the Summary model, open a video with captions and select Summary. This path runs locally and requires no provider account.
 
-No API key or developer-operated backend is required.
+Optional provider paths:
+- Sign in with ChatGPT displays a Codex device pairing code and opens the provider sign-in page. Account/model eligibility and provider limits apply. Existing valid Codex connections can be reused.
+- Grok uses browser OAuth. Gemini uses the user's Google AI Studio API key.
+- All three cloud providers use one chapter prompt. Chapter timestamps are checked against the video duration without being moved. Invalid returned rows show an error and no partial result is saved.
+- Generated chapters and provider summaries send transcript text to the selected provider. Shared chapter files are read from public GitHub Pages without cookies or account credentials; their request path includes the video ID.
 
-Review steps:
-1. Launch the macOS app.
-2. Click "Open Safari Extension Settings" and enable the Safari extension.
-3. Open a supported YouTube watch page in Safari.
-4. In the companion app, choose Apple Intelligence as the Summary model, then use Summary in the YouTube panel. No provider account is required for this path.
-5. On a video with YouTube chapters or Key moments and a transcript, confirm the compact Chapters list, its YouTube attribution footer, and automatic Summary creation.
-6. Optional: sign in with ChatGPT or Grok to test transcript-generated chapters and provider summaries.
-7. If both YouTube and generated chapters exist, use the inline footer action to switch sources.
+Chapters and Summary appear alongside Transcript in YouTube's In this video panel when that surface is available. A standalone sidebar is used when the panel is absent and usable transcript or existing chapter content is available. Pages without usable content are left unchanged. Timeline is hidden in the integrated tab row.
 
-Important:
-- Generated chapters require a connected selected provider. YouTube-provided chapters do not.
-- Summary generation works without a provider when Apple Intelligence is selected and available.
-- Chapters and Summary load automatically on supported watch pages when their configured source/engine is available.
-- A page with neither YouTube's native panel nor a transcript is left unchanged. If the native panel exists and generation is requested without a transcript, the extension reports that clearly.
+The Chapters footer can switch between available chapter sources. A missing Shared record falls back to normal generation when a provider is connected. No YouTube comments are read or posted by the extension. The separately operated chapter bot is not part of the app installation.
+
+YouTube controls video, caption and panel availability. If the example video becomes unavailable, use another public video with Channel chapters, or a public record currently present in https://github.com/Hlbkomer/YouTube-Shared-Chapters.
 ```
 
-## App Privacy
+## App Privacy draft
 
-This is the best-effort mapping based on the current codebase.
+This section supersedes the build 8 mapping. It is a technical preparation worksheet, not a record of submitted answers. Use the current [Apple App Privacy definitions](https://developer.apple.com/app-store/app-privacy-details/) and reconcile the final selections with provider practices and the updated public policy before publishing the label.
 
-You should review these answers carefully in App Store Connect before submitting.
+Proposed top-level answers remain **Yes, data is collected** and **No, the app does not track users across apps or websites**. There are no advertising, analytics or data-broker SDKs. Optional cloud paths and third-party retention must be included. Apple defines collection by off-device access beyond the real-time request; local storage alone does not establish collection.
 
-### Tracking
+### Current data-flow worksheet
 
-Suggested answer:
+| Data | Prepared disclosure and purpose | Evidence / final check |
+| --- | --- | --- |
+| Other User Content | App Functionality; linked to the user; no tracking | Transcript-derived requests go directly to the selected provider account/project. Retain Other Purposes only where the supported provider settings actually permit additional retained uses. |
+| Browsing History | App Functionality; conservatively linked; no tracking | The transcript reveals viewed video content. Separately, Shared lookups send the current video ID in a GitHub Pages path even without cloud-provider sign-in. The old claim that this happens only during cloud generation is obsolete. |
+| User ID | App Functionality; linked; no tracking | Codex generation sends the ChatGPT account identifier from the access token when available. Provider-authenticated requests remain associated with the selected account. |
+| GitHub request IP / security logs | Include the retained third-party handling; finalize its matching data type and linkage in the current questionnaire | GitHub Pages records IP addresses for security. Apple says the relevant type depends on how IP data is used; do not reuse the old blanket exclusion of Diagnostics/Device ID or infer that unauthenticated means unlinked. |
 
-- `No`, this app does not track users across apps or websites.
+The app does not derive location from IP addresses, request location access, upload contact lists, send provider tokens to GitHub, or automatically contribute a user's generated results to the chapter library. Codex sign-out clears its local tokens and expiry metadata. The parked official-preview registration and credential namespace are not read or changed by this connection.
 
-Reasoning:
+Do not copy the old “finalized” build 8 table unchanged. The video-ID lookup is a concrete new data flow. The label's final IP categorization, purposes and linkage are still owner review items, with the evidence above prepared for that review. This does not block local app testing.
 
-- no ad SDKs
-- no analytics SDKs
-- no data broker sharing
-- no first-party advertising or cross-app tracking logic
+### References
 
-### Data collected
+- [Apple: platform version information and field limits](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
+- [Apple: App Privacy definitions and IP-address guidance](https://developer.apple.com/app-store/app-privacy-details/)
+- [GitHub Pages data collection](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)
+- [Current ChatGPT/Codex connection and parked official preview](docs/chatgpt-integration.md)
+- [Google Gemini API terms](https://ai.google.dev/gemini-api/terms)
 
-Suggested answer:
+## Submission handoff
 
-- `Re-check before submission.` The app has no developer backend, but App Store privacy answers also cover qualifying data handled by third-party partners. Transcript text is sent through the person's account to the selected ChatGPT/Codex or Grok service for generated chapters and provider summaries.
+After user testing and bot readiness: capture current screenshots, confirm the privacy selections, create/update macOS version 1.24 in the existing app record, upload a newly exported App Store build 10, select it after processing, supply private review contact details, and complete Apple's compliance/content-rights questions. The project declares `ITSAppUsesNonExemptEncryption = NO`; confirm the processed build agrees. Keep release timing manual if the owner wants to coordinate distribution.
 
-Reasoning:
-
-- no analytics SDK
-- no developer backend
-- no bundled generation credentials
-- ChatGPT and Grok OAuth credentials are stored in the local macOS data-protection Keychain under a shared app/extension access group
-- transcript text is sent directly to the selected provider for generated chapters and provider summaries
-- transcript text is used locally for Apple Intelligence summary generation when that summary option is selected
-
-### Data-type review
-
-Likely `No` based on the repository itself:
-
-- Health & Fitness
-- Financial Info
-- Location
-- Contacts
-- Sensitive Info
-- Diagnostics
-- Purchases
-- Search History
-- Usage Data / Product Interaction
-
-Do not finalize the overall `Data collected` answer from the repository alone. Before submission, check the current provider terms for retention and account linkage. If transcript text is retained beyond servicing the request, evaluate `Other User Content`, used for `App Functionality`, and whether it is linked to the person's provider account. Also verify whether the provider sign-in flow creates any separately reportable identifiers or contact information under Apple's current questionnaire.
-
-Important note:
-
-The app stores settings locally on device, but it does not send app analytics, crash analytics, or advertising identifiers to a developer-operated backend. Apple's definition of collection depends on whether data is accessible beyond the time needed to service a request, so provider retention behavior is material to the final answers.
-
-### Privacy notes
-
-Potential nuance:
-
-If App Store Connect’s questionnaire wording changes, review the answers against the current build behavior before submitting.
-
-## Remaining App Store prep tasks
-
-1. Confirm the review build runs on macOS 26.4 or later
-2. Fill App Privacy in App Store Connect using the draft above
-3. Create screenshots for:
-   - companion app
-   - native `In this video` Chapters view
-   - Summary view
-   - optional YouTube/generated chapter-source switch
-4. Create the App Store Connect app record
-5. Decide whether App Review needs connected-provider credentials or whether the no-account YouTube chapter and Apple Intelligence paths are sufficient; Apple asks for working review access to account-based features when those features are part of the submitted experience.
-6. Upload an App Store build when ready
+Do not upload the historical 1.2 package. Do not submit or release from these draft files automatically.

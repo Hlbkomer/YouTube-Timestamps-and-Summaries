@@ -256,12 +256,14 @@ async function generateSelectedProviderTimestamps(job, transcriptText, nativeTim
     const model = settings.modelID || DEFAULT_SELECTED_MODEL;
     const modelLabel = settings.modelLabel || model;
     job.engineLabel = modelLabel;
+    const duration = Number(metadata.durationSeconds);
 
     return await sendNative(selectedProviderAction(providerID, "timestamps"), {
         transcript: transcriptText,
         model,
         languageCode: metadata.languageCode || "",
         languageLabel: metadata.languageLabel || "",
+        durationSeconds: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : 0,
     }, nativeTimeoutMs);
 }
 
@@ -421,6 +423,13 @@ browser.runtime.onMessage.addListener(async (message) => {
     debugLog(`Received extension message: ${message.type}`, message);
 
     switch (message.type) {
+    case "ai:getSharedChapters":
+        if (typeof message.videoId !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(message.videoId)) {
+            return { ok: false, found: false };
+        }
+        return await withTimeout(sendNative("getSharedChapters", { videoId: message.videoId }), 4500, "Shared chapter lookup timed out.")
+            .catch(() => ({ ok: false, found: false }));
+
     case "ai:getStatus":
         return await statusPayload();
 

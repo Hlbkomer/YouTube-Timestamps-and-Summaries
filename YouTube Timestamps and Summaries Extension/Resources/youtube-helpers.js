@@ -167,7 +167,7 @@
             .map((line) => line.trim())
             .filter(Boolean)
             .map((line) => {
-                const match = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[-|\u2013\u2014]\s*|\s+)(.+)$/);
+                const match = line.match(/^(\d+:\d{2}(?::\d{2})?)(?:\s*[-|\u2013\u2014]\s*|\s+)(.+)$/);
                 if (!match) {
                     return null;
                 }

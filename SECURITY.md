@@ -29,6 +29,12 @@ Corrected builds deliberately do not read those legacy items, because reading th
 
 The Safari extension injects UI only on YouTube watch/live pages. The WebExtension requests host access only for YouTube transcript extraction. Provider authentication and generation requests are handled by the native app/extension layer. Gemini connects only to `generativelanguage.googleapis.com`; its API key is never available to YouTube page scripts.
 
+Shared chapter requests are native, read-only HTTPS requests to a fixed GitHub Pages host and path. The client validates the 11-character video ID, refuses redirects, uses an ephemeral session without cookies, and checks schema version, video binding, size and chapter order. Public data never supplies a request URL. A lookup sends no transcript or provider token, and the app contains no GitHub publisher credential. The current video ID appears in the public file request path. YouTube comment scanning is no longer an app path.
+
+## Model output and diagnostics
+
+Chapter output is rendered as escaped text. All cloud providers use one prompt and parser; invalid timestamp rows are shown in errors with their returned text, and no partial chapter list is saved. These errors can contain video-derived wording. Transport/API errors remain separate, and Gemini maps them to fixed messages so a provider error cannot echo an API key. No chapter parser error can trigger Codex credential invalidation.
+
 ## Reporting
 
 If you find a security issue, please avoid posting private video URLs, transcripts, logs, or credentials in public issues.

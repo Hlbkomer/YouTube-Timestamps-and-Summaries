@@ -1,69 +1,47 @@
-# Provider Model Catalogs
+# Provider model catalogs
 
-The companion app keeps its provider model pickers current through two deliberately different paths. The Safari extension still validates every saved selection locally, so a catalog refresh is never required to generate with a previously selected supported model.
+Version 1.24/build 10, November 29, 2026. Models, defaults, low reasoning and ordering are unchanged by the shared chapter-prompt/parser work. All providers use the same chapter instructions; [the workflow](generation-workflow.md) describes generation.
+
+## Current choices
+
+| Provider | Curated order | Default | Thinking/reasoning |
+| --- | --- | --- | --- |
+| ChatGPT | GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna | GPT-6 Luna | Explicit low for all three |
+| Gemini | Gemini 4 Neon, Gemini 4 Hydrogen, Gemini Flash (latest) | Gemini 4 Hydrogen | Explicit LOW for all three |
+| Grok | Grok 4.7, Grok 4.6, Grok 4.5, Grok 4.3 | Grok 4.7 | Explicit low for 4.7/4.6/4.5; provider default for 4.3 |
+
+ChatGPT and Gemini use curated descending standard API cost order. Those reference prices determine ordering, not a separate API bill for Codex subscription requests. Grok retains version order and can discover additional compatible account models. Pricing is not fetched at runtime. Apple Intelligence precedes the selected cloud provider in Summary options when available.
+
+Valid saved selections remain authoritative. Unsupported settings use the existing generic validation/default fallback. Do not add model/version migrations, retired-ID remapping or migration-specific branches/tests. The separate legacy-credential Keychain security procedure remains in scope for credentials only.
+
+## ChatGPT/Codex
+
+The active connection uses Codex device-code authorization and `https://chatgpt.com/backend-api/codex/responses`, not the public plan-usage API. Requests use the app's own identity, streaming SSE, `store: false` and explicit low reasoning for the curated models. Sampling parameters, tools and output-token overrides are omitted. See [ChatGPT integration](chatgpt-integration.md) for the parked official preview.
+
+The companion merges its built-in models with this repository's [`model-catalog.json`](model-catalog.json) from `main`. Requests contain no transcript, video URL or provider token. The in-memory cache lasts one hour, with failed requests retried after 15 minutes. The native HTTP fetch bypasses URLSession's stale response cache. Local choices remain usable if the catalog is unavailable.
+
+Remote IDs must use the supported `gpt-` shape and pass generic local validation. Catalog exclusions can hide retired entries, including built-in options in older clients. They do not map a saved setting to a replacement model. The picker does not filter by account, silently select another model or promise that every listed model is authorized for every ChatGPT plan/workspace. A successful generation request is needed to establish actual access; public API-key availability is not sufficient.
+
+### Updating the repository catalog
+
+1. Confirm the model ID and request compatibility from official documentation, then test through this app's Codex connection with an authorized account.
+2. Add an `id` and clear `label` under `providers.openaiCodex.models`.
+3. Use `enabled: false` to hide an entry temporarily. Catalog exclusions remove picker options without introducing settings remapping.
+4. Update `updatedAt`, run appropriate checks and ship any required native request change before publishing its catalog entry to existing clients.
+5. Publish only when authorized. Existing clients read the catalog from `main`, subject to the in-memory refresh interval.
+
+The current format requires `providers.openaiCodex.models`; unknown fields are ignored. `enabled` defaults to true. See the JSON file for the authoritative IDs and exclusions.
 
 ## Grok
 
-When a Grok account is connected, the companion app requests the account-scoped catalog from xAI's `https://api.x.ai/v1/language-models` endpoint. It keeps only `grok-*` entries that accept text input and return text output, then merges them with the built-in Grok 4.7, Grok 4.6, Grok 4.5, and Grok 4.3 fallback choices. Provider aliases such as `grok-4.7-latest`, `grok-4.6-latest`, and `grok-4.5-latest` are represented by their curated choices instead of appearing as duplicates. The final Grok picker is sorted by model version from highest to lowest rather than relying on xAI's response order. Grok 4.7 is the default; Grok 4.7, Grok 4.6, and Grok 4.5 always use explicit low reasoning.
+With a connected account, the companion requests `https://api.x.ai/v1/language-models`. It keeps `grok-*` models with text input/output and merges them with the built-in choices. Curated 4.7/4.6/4.5 aliases are represented once. Grok 4.20, Grok Build, Imagine and voice models are excluded. If discovery fails, the local fallback list remains available. See [Grok integration](grok-integration.md).
 
-Grok 4.20, Grok Build, Imagine, and voice models are excluded because they are not suitable choices for transcript timestamps and summaries. A saved excluded model is normalized to Grok 4.7 when settings load. If xAI's catalog cannot be reached, the static fallback remains available.
+## Gemini
 
-## ChatGPT / Codex
+The built-in IDs are `gemini-4-neon`, `gemini-4-hydrogen` and `gemini-flash-latest`. Arbitrary Gemini IDs are rejected before URL construction. Flash is an alias; actual returned model versions appear in result notes. Neon/Hydrogen allow 65,536 combined thinking/output tokens; Flash allows 16,384. All three use the same LOW-thinking request policy and Developer API key connection. See [Gemini integration](gemini-integration.md).
 
-The ChatGPT integration uses the user's ChatGPT/Codex OAuth session and the Codex Responses backend. It does not use the public OpenAI API model-list endpoint, so the app cannot safely infer which ChatGPT model IDs the account can use from a public API response.
+## History and validation
 
-Instead, the companion app starts with a curated local fallback list and retrieves this repository's [`model-catalog.json`](model-catalog.json) from the `main` branch. The remote catalog is cached in memory for one hour. Failed requests are retried after 15 minutes, and the local fallback list remains usable while a request fails. The catalog request contains no transcript, video URL, or provider sign-in token.
+Earlier price snapshots, model additions/removals and the temporary Sol 6.1 comparison are in [catalog history](history/model-catalog-history.md). The active catalog has three ChatGPT and three Gemini models, with no Sol 6.1, Gemini Flash-Lite or Argon choice. Carbon was not offered.
 
-The picker offers **GPT-6.2 Sol** (`gpt-6.2-sol`), **GPT-6.1 Terra** (`gpt-6.1-terra`), and **GPT-6 Luna** (`gpt-6-luna`, the default). All three are available for Chapters and Summary independently and send explicit `reasoning: {"effort": "low"}` through the Codex Responses backend. The app sends no temperature, top_p, logprobs, or output-token limit. Both pickers use descending standard API cost, with newer versions first for equal rates: 6.2 Sol, 6.1 Terra, Luna. As checked on November 29, 2026, standard short-context API rates per million input/output tokens are $2/$10 for Sol, $1/$5 for Terra, and $0.10/$0.50 for Luna. These rates establish a consistent ordering; this app's ChatGPT subscription connection uses the account's own usage allowance rather than API-key billing. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
-
-The additions are implemented locally with explicit low reasoning. On November 29, all 122 JavaScript checks and 45 signed Debug native test cases (53 runs) passed, including new-model settings, catalog entries, reasoning policy, and picker ordering. Availability is documented by OpenAI, but this update has not made live requests through the app's ChatGPT/Codex connection.
-
-GPT-6 Luna is the default ChatGPT model when there is no valid saved selection, including fresh installs and reset settings. Valid saved model choices remain authoritative. Every retired OpenAI ID (GPT-6.1 Sol, GPT-6 Astra, the GPT-5.x family including 5.6 Sol/Terra/Luna, GPT-4.x, GPT-3.x) and any non-`gpt-` or empty value is unsupported, so saved settings with those IDs fall back to GPT-6 Luna; for Summary the fallback is the Chapters model. All of them are listed in the catalog's `excludedModelIDs` so refreshed builds stop offering them as fallback choices.
-
-This app still sends requests through the separate Codex backend (ChatGPT OAuth), not the public OpenAI API, so the public API names and availability are the authority for the IDs but a representative request against the Codex endpoint is required before relying on them. Future `gpt-*` IDs added through the remote catalog (other than retired prefixes) are still accepted.
-
-### Updating `model-catalog.json`
-
-1. Confirm the model ID and intended availability from OpenAI's official documentation and with the ChatGPT/Codex backend used by this app. Do not assume a public API alias is accepted by that backend.
-2. Add the model to the `openaiCodex.models` array with an `id` beginning with `gpt-` and a clear picker `label`.
-3. Set `enabled` to `false` to temporarily retain an entry without showing it. Use `excludedModelIDs` or `excludedModelIDPrefixes` to remove matching built-in fallback options.
-4. Update `updatedAt` and run the macOS test suite. If the new model needs a request-policy change, ship that native change before publishing the catalog to existing app builds. Merge the catalog into `main` only when publication is authorized.
-
-The catalog must be on `main` before existing app builds can receive it. They load it the next time the companion app refreshes its state, subject to the one-hour in-memory cache. New `gpt-*` choices are intentionally preserved by settings validation so app releases do not normalize a catalog-added model away.
-
-## Catalog Format
-
-```json
-{
-  "version": 1,
-  "updatedAt": "YYYY-MM-DD",
-  "providers": {
-    "openaiCodex": {
-      "models": [
-        { "id": "gpt-6.2-sol", "label": "GPT-6.2 Sol" },
-        { "id": "gpt-6.1-terra", "label": "GPT-6.1 Terra" },
-        { "id": "gpt-6-luna", "label": "GPT-6 Luna" }
-      ],
-      "excludedModelIDs": ["gpt-6.1-sol", "gpt-6-astra", "gpt-5.6", "gpt-5.5"],
-      "excludedModelIDPrefixes": []
-    }
-  }
-}
-```
-
-`version` documents the file format. The current app requires `providers.openaiCodex.models`; unknown fields are ignored. Each model needs an `id` and `label`; `enabled` is optional and defaults to `true`. Keeping retired IDs in `excludedModelIDs` also removes them from the static fallback list in older app builds after they refresh the catalog.
-
-
-## Gemini and Summary ordering
-
-The Gemini catalog contains **Gemini 4 Neon** (`gemini-4-neon`), **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, default), and **Gemini Flash latest** (`gemini-flash-latest`). All three use explicit low thinking for Chapters and Summary. Neon and Hydrogen have a 65,536-token output ceiling; Flash has 16,384. All use the existing `generateContent` endpoint and API key. The connection check validates access to the current Hydrogen default without billed generation. Arbitrary Gemini IDs are rejected; unsupported settings use the existing generic default fallback without model-specific migrations.
-
-Both Gemini pickers use descending standard API cost: Neon, Hydrogen, Flash latest. Pricing is curated from [Google's pricing documentation](https://aistudio.google.com/docs/pricing), checked November 29, 2026, rather than fetched at runtime. The Flash alias has no numeric version to sort; equal-priced Hydrogen and Flash remain in that order. The provider default is Hydrogen for fresh or unsupported settings. Valid saved choices, including Flash latest, remain authoritative. Flash-Lite and Argon were removed at the user's request; Carbon was never offered. No retired-ID remapping or migration code is retained.
-
-Summary groups follow provider names alphabetically: Apple Intelligence, when available, precedes the selected cloud provider. Within ChatGPT and Gemini, both menus use the curated cost order above. Unpriced future ChatGPT catalog additions follow the curated models, sorted by version. Grok retains its existing version ordering. Reordering options does not change the selected Summary or Chapters model.
-
-## ChatGPT catalog simplification: November 29, 2026
-
-Removed GPT-6.1 Sol from the built-in and repository catalogs at the user's request. The remaining choices are GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna, in descending standard API cost order, all with explicit low reasoning. Luna remains the default. The existing unsupported-model validation rejects the removed choice, including entries returned by an older remote catalog; unsupported saved settings use the existing generic fallback. No replacement mapping, settings migration, or migration-specific test was added. Valid saved choices remain authoritative. Historical comparison fixtures keep their original model, while the separate opt-in current-model smoke check targets GPT-6.2 Sol.
-
-Validation after removing GPT-6.1 Sol: 122 JavaScript checks and 45 signed Debug native test cases (49 runs) passed. Coverage verifies the three current catalog choices, preserved Luna default, independent Chapters/Summary selections, explicit low reasoning, and descending cost order. Strict app signature verification passed. No live generation calls were made.
+Current release validation evidence is 135 JavaScript checks and 57 signed Debug native cases, plus a successful Debug rebuild/signature check. These checks do not prove live account/model access. Exact evidence and remaining manual tests are in [the release checklist](release-1.24-readiness.md).

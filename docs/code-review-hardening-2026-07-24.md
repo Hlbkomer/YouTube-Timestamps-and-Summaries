@@ -1,5 +1,7 @@
 # Code Review Hardening: July 24, 2026
 
+Historical review/design and validation record. Statements and test counts below refer to the recorded implementation stage. For the active candidate, use [the generation workflow](generation-workflow.md) and [current release checklist](release-1.24-readiness.md).
+
 This document tracks the implementation work that followed the July 24 code
 review, with particular attention to changes that can affect complexity, speed,
 summary quality, or runtime performance.

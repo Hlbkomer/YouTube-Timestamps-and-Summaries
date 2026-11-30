@@ -1,0 +1,6 @@
+• Chapters and summaries now appear alongside Transcript in YouTube’s “In this video” panel.
+• Use YouTube’s chapters or generate your own, with chapter highlighting and copying.
+• Added Grok and Gemini support, updated ChatGPT models, and separate model choices for chapters and summaries.
+• Improved Apple Intelligence summaries and reliability when switching videos, loading captions and reopening the panel.
+
+Gemini requires your own Google AI Studio API key.

@@ -84,7 +84,9 @@ actor RemoteModelCatalogService {
             throw URLError(.cannotLoadFromNetwork)
         }
 
-        var request = URLRequest(url: catalogURL)
+        // The actor owns the catalog TTL; avoid an older URL-cache response
+        // reapplying exclusions after the companion app is reopened.
+        var request = URLRequest(url: catalogURL, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = "GET"
         request.timeoutInterval = 8
         request.setValue("application/json", forHTTPHeaderField: "Accept")

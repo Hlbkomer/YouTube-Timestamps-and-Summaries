@@ -11,6 +11,25 @@ import Testing
 @MainActor
 struct YouTube_Timestamps_and_SummariesTests {
 
+    @Test func codexRequestsUseAppIdentityAndStreamingHeaders() throws {
+        var request = URLRequest(url: try #require(URL(string: "https://chatgpt.com/backend-api/codex/responses")))
+        request.setValue("Bearer fake-test-token", forHTTPHeaderField: "Authorization")
+        request.setValue("fake-test-account", forHTTPHeaderField: "ChatGPT-Account-ID")
+        request.setValue("0.172.0", forHTTPHeaderField: "version")
+        request.setValue("codex_cli_rs/0.172.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("codex_cli_rs", forHTTPHeaderField: "originator")
+        CodexRequestHeaders.apply(to: &request)
+
+        #expect(request.value(forHTTPHeaderField: "version") == nil)
+        #expect(request.value(forHTTPHeaderField: "User-Agent") == GenerationSettings.providerUserAgent)
+        #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("TimestampsSummariesForYT/") == true)
+        #expect(request.value(forHTTPHeaderField: "originator") == "TimestampsSummariesForYT")
+        #expect(request.value(forHTTPHeaderField: "Accept") == "text/event-stream")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fake-test-token")
+        #expect(request.value(forHTTPHeaderField: "ChatGPT-Account-ID") == "fake-test-account")
+    }
+
     @Test func generationDefaultsAndIndependentSummarySelectionBehaveCorrectly() {
         #expect(GenerationSettings.providerUserAgent.hasPrefix("TimestampsSummariesForYT/"))
         #expect(GenerationSettings.providerUserAgent != "TimestampsSummariesForYT/1.0")
@@ -550,9 +569,9 @@ struct YouTube_Timestamps_and_SummariesTests {
                 for: GenerationSettings.chatGPT62SolModelID
             ) == ["effort": "low"]
         )
-        for model in [GenerationSettings.chatGPTTerraModelID] {
-            #expect(GenerationSettings.chatGPTReasoningRequestValue(for: model) == ["effort": "low"])
-        }
+        #expect(GenerationSettings.chatGPTReasoningRequestValue(
+            for: GenerationSettings.chatGPTTerraModelID
+        ) == ["effort": "low"])
         // Retired IDs normalize to Luna and therefore also use low reasoning.
         #expect(
             GenerationSettings.chatGPTReasoningRequestValue(
@@ -687,7 +706,7 @@ struct YouTube_Timestamps_and_SummariesTests {
     }
 
     @Test func xAILoopbackCallbackSurvivesBrowserProbeAndReturnsACompleteHTTPResponse() async throws {
-        let server = try XAILoopbackCallbackServer(port: nil, expectedState: "test-state")
+        let server = try OAuthLoopbackCallbackServer(port: nil, expectedState: "test-state")
         try server.start()
         defer { server.stop() }
 
@@ -715,9 +734,24 @@ struct YouTube_Timestamps_and_SummariesTests {
         let queryItems = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
 
         #expect((response as? HTTPURLResponse)?.statusCode == 200)
-        #expect(String(decoding: data, as: UTF8.self).contains("Grok sign-in is complete."))
+        #expect(String(decoding: data, as: UTF8.self).contains("Grok sign-in response received."))
         #expect(queryItems["state"] == "test-state")
         #expect(queryItems["code"] == "test-code")
+    }
+
+    @Test func xAILoopbackRejectsWrongPathAndStopsWhenWaiterIsAlreadyCancelled() async throws {
+        let server = try OAuthLoopbackCallbackServer(port: nil, expectedState: "state")
+        try server.start()
+        defer { server.stop() }
+        let port = try #require(server.listeningPort)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let wrong = try #require(URL(string: "http://127.0.0.1:\(port)/wrong-callback?state=state&code=c"))
+        let (_, response) = try await session.data(from: wrong)
+        #expect((response as? HTTPURLResponse)?.statusCode == 400)
+        let wait = Task { try await server.waitForCallback() }
+        wait.cancel()
+        await #expect(throws: (any Error).self) { try await wait.value }
     }
 
     private func connectAndCloseWithoutSendingHTTP(port: UInt16) async throws {

@@ -5,7 +5,7 @@ title: Terms of Service
 
 # Terms of Service
 
-Last updated: October 18, 2026
+Last updated: November 29, 2026
 
 These Terms of Service govern the use of Timestamps & Summaries for YT.
 
@@ -20,6 +20,7 @@ You are responsible for your own use of YouTube, Safari, macOS, Apple Intelligen
 The app depends on third-party services and platforms, including:
 
 - YouTube
+- GitHub Pages for the public Shared chapter library
 - Safari, macOS, and Apple Intelligence
 - ChatGPT
 - Grok when the user signs in and selects it as a provider
@@ -35,7 +36,7 @@ The app may change, fail, or stop working at any time, including because of thir
 
 ## Generated Content
 
-Timestamps and summaries are generated automatically and may be incomplete, inaccurate, delayed, or unavailable for some videos.
+Generated chapters, Shared chapters and summaries may be incomplete, inaccurate, delayed or unavailable for some videos. Shared chapters are pre-generated records available for selected videos.
 
 Users are responsible for reviewing generated output before relying on it.
 

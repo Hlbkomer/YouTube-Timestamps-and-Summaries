@@ -1,5 +1,7 @@
 # Development
 
+See the [documentation index](README.md) and [current candidate checklist](release-1.24-readiness.md). Version 1.24/build 10 is the GitHub release. Use signed Debug for routine development.
+
 ## Build and run
 
 1. Open `YouTube Timestamps and Summaries.xcodeproj` in Xcode.
@@ -9,6 +11,18 @@
 5. Connect a provider and choose Chapters and Summary models in the app. Apple Intelligence summaries are available on compatible Macs without a cloud connection.
 
 Use signed Debug builds for routine development and Safari testing. Keep only the normal Debug host registered on the development account. See [AGENTS.md](../AGENTS.md) and [Development Safari Testing](../RELEASING.md#development-safari-testing) before building a Release package.
+
+## Automated checks
+
+```sh
+node --test tests/js/*.test.cjs
+xcodebuild -project 'YouTube Timestamps and Summaries.xcodeproj' \
+  -scheme 'YouTube Timestamps and Summaries' -configuration Debug \
+  -destination 'platform=macOS,arch=arm64' test \
+  '-only-testing:YouTube Timestamps and SummariesTests'
+```
+
+Keep normal development signing enabled. These commands do not enable live provider smoke tests; do not set their opt-in environment flags unless live calls are authorized. The current evidence and log paths are in the candidate checklist. Use a fresh generation to test prompt/parser changes because existing session results are retained.
 
 ## Extension routing
 
@@ -20,13 +34,17 @@ During video navigation, the content script preserves the outgoing panel until t
 
 ## Technical documentation
 
+- [Generation workflow](generation-workflow.md)
 - [Transcript and generation architecture](../ARCHITECTURE.md)
 - [Native YouTube panel integration](native-panel-integration.md)
 - [Provider model catalog](model-catalog.md)
 - [Gemini API-key connection and generation](gemini-integration.md)
+- [ChatGPT/Codex connection and preserved official preview](chatgpt-integration.md)
+- [Shared chapter library and bot publishing](shared-chapters.md)
 - [Grok OAuth, callback recovery and generation](grok-integration.md)
 - [Apple Intelligence summaries by macOS version](macos27-summary.md)
-- [Version 1.2 validation and publication record](release-1.2-readiness.md)
+- [Release 1.24 candidate checklist](release-1.24-readiness.md)
+- [Published 1.23 validation record](release-1.23-readiness.md)
 - [Signing, notarization and distribution](../RELEASING.md)
 
-Provider credentials stay in macOS Keychain. Cloud generation sends the transcript directly to the selected provider; Apple Intelligence summaries run locally. See the [privacy policy](privacy.md) for the full data flow. Do not commit credentials, private browsing captures or local build artifacts.
+Provider credentials stay in macOS Keychain. Cloud generation sends the transcript directly to the selected provider; Apple Intelligence summaries run locally. Shared chapter lookups send the video ID to the public GitHub Pages library. See the [privacy policy](privacy.md) for the full data flow. Do not commit credentials, private browsing captures or local build artifacts.

@@ -563,12 +563,7 @@ struct ProviderPromptComparisonTests {
 
         switch provider {
         case .chatGPT:
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue(
-                "codex_cli_rs/0.0.0 (Timestamps & Summaries for YT)",
-                forHTTPHeaderField: "User-Agent"
-            )
-            request.setValue("codex_cli_rs", forHTTPHeaderField: "originator")
+            CodexRequestHeaders.apply(to: &request)
             if let accountID = chatGPTAccountID(from: token) {
                 request.setValue(accountID, forHTTPHeaderField: "ChatGPT-Account-ID")
             }

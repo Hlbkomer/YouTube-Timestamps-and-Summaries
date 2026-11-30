@@ -68,6 +68,10 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
 
         switch action {
+        case "getSharedChapters":
+            let result = await SharedChapterLibrary.shared.lookup(videoID: payload["videoId"] as? String ?? "")
+            return result.payload
+
         case "getStatus":
             return await statusPayload(refreshProviders: true)
 
@@ -104,7 +108,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 transcript: transcript,
                 model: model,
                 languageCode: languageCode,
-                languageLabel: languageLabel
+                languageLabel: languageLabel,
+                durationSeconds: (payload["durationSeconds"] as? NSNumber)?.doubleValue ?? 0
             )
 
         case "generateCodexSummary":
@@ -129,7 +134,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 transcript: transcript,
                 model: model,
                 languageCode: languageCode,
-                languageLabel: languageLabel
+                languageLabel: languageLabel,
+                durationSeconds: (payload["durationSeconds"] as? NSNumber)?.doubleValue ?? 0
             )
 
         case "generateGrokSummary":
@@ -150,7 +156,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 transcript: payload["transcript"] as? String ?? "",
                 model: payload["model"] as? String ?? GenerationSettings.defaultGeminiModelID,
                 languageCode: payload["languageCode"] as? String ?? "",
-                languageLabel: payload["languageLabel"] as? String ?? ""
+                languageLabel: payload["languageLabel"] as? String ?? "",
+                durationSeconds: (payload["durationSeconds"] as? NSNumber)?.doubleValue ?? 0
             )
 
         case "generateGeminiSummary":

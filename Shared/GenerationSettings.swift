@@ -140,7 +140,7 @@ nonisolated struct GenerationSettings {
         [
             [
                 "id": preferNativeChapters,
-                "label": "Prefer YouTube chapters when available",
+                "label": "Prefer existing chapters when available",
             ],
             [
                 "id": alwaysGenerateChapters,

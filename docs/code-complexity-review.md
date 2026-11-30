@@ -1,5 +1,7 @@
 # Code Complexity Review
 
+Historical review/design and validation record. Statements and test counts below refer to the recorded implementation stage. For the active candidate, use [the generation workflow](generation-workflow.md) and [current release checklist](release-1.24-readiness.md).
+
 Date: 2026-07-19
 
 ## Scope

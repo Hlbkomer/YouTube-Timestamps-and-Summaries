@@ -133,32 +133,6 @@ struct GeminiTests {
         #expect(invalid.localizedDescription == GeminiAPIError.invalidKey.localizedDescription)
     }
 
-    @Test func chapterValidationDiscardsInventedTimesWithoutChangingGrokContract() {
-        let transcript = "[00:00] Introduction\n[02:30] Real topic\n[10:00] Conclusion"
-        let output = "00:00 Introduction\n01:00 Invented\n02:30 Real topic\n11:00 Beyond video\nExtra prose"
-        #expect(ProviderTimestampText.cleaned(output, transcript: transcript) == "00:00 Introduction\n02:30 Real topic")
-    }
-
-    @Test func geminiChapterFormattingKeepsOnlyExactSourceCueTimes() {
-        let transcript = "[00:00] Introduction\n[02:30] Real topic\n[1:01:05] Later topic"
-        let output = """
-        Here are the chapters:
-        ```text
-        - **[0:00]** Introduction
-        2. **02:30** — Real topic
-        • `01:01:05` Later topic
-        [01:00] Invented
-        - 02:31 Almost a real cue
-        02:99 Invalid seconds
-        1:61:05 Invalid minutes
-        ```
-        """
-        #expect(ProviderTimestampText.cleanedGemini(output, transcript: transcript) == "00:00 Introduction\n02:30 Real topic\n1:01:05 Later topic")
-        // Grok retains the original strict output contract.
-        #expect(ProviderTimestampText.cleaned(output, transcript: transcript).isEmpty)
-        #expect(ProviderTimestampText.cleanedGemini("00:01 Invented\n[99:59] Invented", transcript: transcript).isEmpty)
-    }
-
     @Test func connectValidatesAndRequiresRemovalBeforeChangingKey() async throws {
         let (client, store) = Self.testClient()
         defer { try? store.remove("gemini.apiKey") }
@@ -197,18 +171,27 @@ struct GeminiTests {
         defer { try? store.remove("gemini.apiKey") }
         try store.set("fake-test-key", for: "gemini.apiKey")
         let service = GeminiGenerationService(client: client)
-        var chapterResponse = Self.response(text: "- **[0:00]** Start\n- [02:30] Topic\n- [01:00] Invented")
+        var chapterResponse = Self.response(text: "- **[0:00]** Start\n- [02:31] Topic\n- [01:00] Too far from a cue")
         if model == "gemini-flash-latest" { chapterResponse["modelVersion"] = "gemini-3.8-flash" }
         GeminiMockProtocol.fixture.configure(status: 200, json: chapterResponse)
         let chapters = await service.generateTimestamps(
-            transcript: "[00:00] Start\n[02:30] Topic", model: model
+            transcript: "[00:00] Start\n[02:30] Topic", model: model, durationSeconds: 180
         )
         #expect(chapters["ok"] as? Bool == true)
-        #expect(chapters["text"] as? String == "00:00 Start\n02:30 Topic")
+        #expect(chapters["text"] as? String == "00:00 Start\n02:31 Topic\n01:00 Too far from a cue")
         #expect(chapters["engineLabel"] as? String == (model == "gemini-flash-latest" ? "Gemini 3.8 Flash" : GenerationSettings.modelLabel(for: model, providerID: GenerationSettings.geminiProviderID)))
-        #expect((chapters["debug"] as? [String: Any])?["acceptedChapterCount"] as? Int == 2)
+        #expect((chapters["debug"] as? [String: Any])?["acceptedChapterCount"] as? Int == 3)
         #expect((chapters["debug"] as? [String: Any])?["reasoningEffort"] as? String == "low")
         #expect(GeminiMockProtocol.fixture.lastRequest?.url?.lastPathComponent == "\(model):generateContent")
+        let chapterRequest = try #require(GeminiMockProtocol.fixture.lastRequest?.httpBody)
+        let chapterBody = try #require(JSONSerialization.jsonObject(with: chapterRequest) as? [String: Any])
+        let chapterInstructions = try #require(chapterBody["systemInstruction"] as? [String: Any])
+        #expect((chapterInstructions["parts"] as? [[String: String]])?.first?["text"] == ProviderChapterPrompt.instructions)
+        let chapterContents = try #require(chapterBody["contents"] as? [[String: Any]])
+        #expect((chapterContents.first?["parts"] as? [[String: String]])?.first?["text"] == ProviderChapterPrompt.prompt(
+            transcript: "[00:00] Start\n[02:30] Topic"
+        ))
+
 
         var summaryResponse = Self.response(text: "Summary text")
         let resolvedModel = model == "gemini-flash-latest" ? "gemini-3.8-flash" : model
@@ -230,21 +213,38 @@ struct GeminiTests {
         let contents = try #require(body["contents"] as? [[String: Any]])
         #expect((contents.first?["parts"] as? [[String: String]])?.first?["text"] == expected.prompt)
 
-        var invalidChapters = Self.response(text: "[00:01] Invented time")
+        var invalidChapters = Self.response(text: "00:00 Valid chapter\n[03:01] Beyond video")
         invalidChapters["modelVersion"] = resolvedModel
         GeminiMockProtocol.fixture.configure(status: 200, json: invalidChapters)
-        let rejected = await service.generateTimestamps(transcript: "[00:00] Start", model: model)
+        let rejected = await service.generateTimestamps(transcript: "[00:00] Start", model: model, durationSeconds: 180)
         #expect(rejected["ok"] as? Bool == false)
+        #expect(rejected["text"] == nil)
+        #expect((rejected["error"] as? String)?.contains("[03:01] Beyond video") == true)
+        #expect((rejected["error"] as? String)?.contains("No chapters were saved.") == true)
         let rejectedDebug = try #require(rejected["debug"] as? [String: Any])
         #expect(rejectedDebug["acceptedChapterCount"] as? Int == 0)
         #expect(rejectedDebug["providerModel"] as? String == resolvedModel)
-        #expect(rejectedDebug["responseTextLength"] as? Int == "[00:01] Invented time".count)
+        #expect(rejectedDebug["responseTextLength"] as? Int == "00:00 Valid chapter\n[03:01] Beyond video".count)
 
         GeminiMockProtocol.fixture.configure(status: 429, json: ["error": ["message": "fake-test-key"]])
         let failed = await service.generateSummary(transcript: "Transcript", model: model)
         #expect(failed["ok"] as? Bool == false)
         #expect((failed["error"] as? String)?.contains("quota") == true)
         #expect(!String(describing: failed).contains("fake-test-key"))
+        #expect(try client.savedKey() == "fake-test-key")
+    }
+
+    @Test func unknownVideoDurationStopsBeforeGeminiGeneration() async throws {
+        let (client, store) = Self.testClient()
+        defer { try? store.remove("gemini.apiKey") }
+        try store.set("fake-test-key", for: "gemini.apiKey")
+        GeminiMockProtocol.fixture.configure(status: 200, json: Self.response(text: "00:00 Start"))
+        let result = await GeminiGenerationService(client: client).generateTimestamps(
+            transcript: "[00:00] Start", model: "gemini-flash-latest"
+        )
+        #expect(result["ok"] as? Bool == false)
+        #expect((result["error"] as? String)?.contains("video duration is unavailable") == true)
+        #expect(GeminiMockProtocol.fixture.lastRequest == nil)
         #expect(try client.savedKey() == "fake-test-key")
     }
 
@@ -286,7 +286,7 @@ struct GeminiTests {
         [03:00] Installing panels requires evaluating roof orientation and shading.
         [04:00] To conclude, panels, inverters, and batteries work together to supply a home.
         """
-        let chapters = await service.generateTimestamps(transcript: transcript, model: "gemini-flash-latest", languageCode: "en", languageLabel: "English")
+        let chapters = await service.generateTimestamps(transcript: transcript, model: "gemini-flash-latest", languageCode: "en", languageLabel: "English", durationSeconds: 270)
         #expect(chapters["ok"] as? Bool == true, "\(chapters["error"] ?? "")")
         #expect(!(chapters["text"] as? String ?? "").isEmpty)
         let summary = await service.generateSummary(transcript: transcript.replacingOccurrences(of: #"\[\d{2}:\d{2}\] "#, with: "", options: .regularExpression), model: "gemini-flash-latest", languageCode: "en", languageLabel: "English")
