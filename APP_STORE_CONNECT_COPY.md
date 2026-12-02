@@ -1,10 +1,10 @@
-# App Store Connect copy for 1.24
+# App Store Connect copy for 1.25
 
-Prepared November 29, 2026 for version **1.24, build 10**. These are local submission drafts. Nothing has been entered, uploaded or submitted to App Store Connect. The old 1.2/build 8 package is superseded and must not be uploaded for this candidate.
+Prepared December 2, 2026 for version **1.25, build 11**. These are local submission drafts. Nothing has been entered, uploaded or submitted to App Store Connect. The old 1.2/build 8 package is superseded and must not be uploaded for this candidate.
 
 Apple's public listing API was checked on November 29, 2026: the US listing is free, at **1.0.4**, with `currentVersionReleaseDate` **May 11, 2026**. This cumulative copy covers the skipped GitHub releases. The live listing is [Timestamps & Summaries for YT](https://apps.apple.com/us/app/timestamps-summaries-for-yt/id6763356148?mt=12).
 
-The release checklist and outstanding user tests are in [docs/release-1.24-readiness.md](docs/release-1.24-readiness.md). Private reviewer contact details and final privacy answers remain account-owner inputs at submission time.
+The release checklist and outstanding user tests are in [docs/release-1.25-readiness.md](docs/release-1.25-readiness.md). Private reviewer contact details and final privacy answers remain account-owner inputs at submission time.
 
 ## App information
 
@@ -14,8 +14,8 @@ The release checklist and outstanding user tests are in [docs/release-1.24-readi
 | Subtitle | Safari Extension for YouTube |
 | Primary category | Productivity |
 | Secondary category | Utilities |
-| Version | 1.24 |
-| Build | 10, after a new App Store distribution export |
+| Version | 1.25 |
+| Build | 11, after a new App Store distribution export |
 | Price | Keep the existing free listing |
 | Copyright | 2026 Matus Vojtek |
 | Support URL | https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/support.html |
@@ -25,9 +25,9 @@ The release checklist and outstanding user tests are in [docs/release-1.24-readi
 
 Use the existing app record and SKU. Do not create a replacement listing.
 
-## What's New in Version 1.24
+## What's New in Version 1.25
 
-Paste [docs/app-store-whats-new-1.24.txt](docs/app-store-whats-new-1.24.txt). It is cumulative from the older App Store release, rather than only describing the changes since GitHub 1.23.
+Paste [docs/app-store-whats-new-1.25.txt](docs/app-store-whats-new-1.25.txt). It is cumulative from the older App Store release, rather than only describing the changes since GitHub 1.24.
 
 ## Promotional text
 
@@ -72,7 +72,7 @@ This app contains a Safari web extension for macOS 26.4 or later. Both native ta
 
 Review without a provider account:
 1. Launch the macOS app, click Open Safari Extension Settings, enable the extension and allow access to YouTube.
-2. Leave Chapters set to Prefer existing chapters when available.
+2. Leave Chapters set to Shared chapters first.
 3. Open https://www.youtube.com/watch?v=9mFfyMWGKiw in Safari. This public example has a pre-generated Shared chapter record. The extension displays its clickable chapters beside the video. The public library is at https://hlbkomer.github.io/YouTube-Shared-Chapters/chapters/9mFfyMWGKiw.json.
 4. YouTube-provided chapters on other supported videos are displayed as Channel chapters. Both Channel chapters and Shared chapters work without signing in.
 5. On a compatible Mac with Apple Intelligence enabled, select Apple Intelligence as the Summary model, open a video with captions and select Summary. This path runs locally and requires no provider account.
@@ -80,12 +80,12 @@ Review without a provider account:
 Optional provider paths:
 - Sign in with ChatGPT displays a Codex device pairing code and opens the provider sign-in page. Account/model eligibility and provider limits apply. Existing valid Codex connections can be reused.
 - Grok uses browser OAuth. Gemini uses the user's Google AI Studio API key.
-- All three cloud providers use one chapter prompt. Chapter timestamps are checked against the video duration without being moved. Invalid returned rows show an error and no partial result is saved.
+- All three cloud providers use one chapter prompt. Chapter generation starts with an available transcript. When video duration is known, the app checks chapter timestamps against it. Invalid returned rows show an error and no partial result is saved.
 - Generated chapters and provider summaries send transcript text to the selected provider. Shared chapter files are read from public GitHub Pages without cookies or account credentials; their request path includes the video ID.
 
 Chapters and Summary appear alongside Transcript in YouTube's In this video panel when that surface is available. A standalone sidebar is used when the panel is absent and usable transcript or existing chapter content is available. Pages without usable content are left unchanged. Timeline is hidden in the integrated tab row.
 
-The Chapters footer can switch between available chapter sources. A missing Shared record falls back to normal generation when a provider is connected. No YouTube comments are read or posted by the extension. The separately operated chapter bot is not part of the app installation.
+The Chapters footer cycles through the available sources in the same order as the Chapters setting. When a Shared record is missing, the app tries the next source. No YouTube comments are read or posted by the extension. The separately operated chapter bot is not part of the app installation.
 
 YouTube controls video, caption and panel availability. If the example video becomes unavailable, use another public video with Channel chapters, or a public record currently present in https://github.com/Hlbkomer/YouTube-Shared-Chapters.
 ```
@@ -119,6 +119,6 @@ Do not copy the old “finalized” build 8 table unchanged. The video-ID lookup
 
 ## Submission handoff
 
-After user testing and bot readiness: capture current screenshots, confirm the privacy selections, create/update macOS version 1.24 in the existing app record, upload a newly exported App Store build 10, select it after processing, supply private review contact details, and complete Apple's compliance/content-rights questions. The project declares `ITSAppUsesNonExemptEncryption = NO`; confirm the processed build agrees. Keep release timing manual if the owner wants to coordinate distribution.
+After user testing and bot readiness: capture current screenshots, confirm the privacy selections, create/update macOS version 1.25 in the existing app record, upload a newly exported App Store build 11, select it after processing, supply private review contact details, and complete Apple's compliance/content-rights questions. The project declares `ITSAppUsesNonExemptEncryption = NO`; confirm the processed build agrees. Keep release timing manual if the owner wants to coordinate distribution.
 
 Do not upload the historical 1.2 package. Do not submit or release from these draft files automatically.

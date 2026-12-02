@@ -5,7 +5,7 @@ title: Privacy Policy
 
 # Privacy Policy
 
-Last updated: November 29, 2026
+Last updated: December 2, 2026
 
 This Privacy Policy explains how Timestamps & Summaries for YT handles data when generating timestamps and summaries.
 
@@ -61,7 +61,7 @@ The app does not use a separate developer-operated backend server for generation
 
 The app does not sell personal data or use data for advertising or cross-app tracking.
 
-The app does not use a developer-operated server. The companion app may fetch a static model catalog from GitHub without transcripts, video URLs or provider tokens. The Shared chapter lookup requests a video-specific JSON file from GitHub Pages, so its path includes the current video identifier as described above.
+The app does not use a developer-operated server. The companion app and Safari extension can fetch a static model catalog from GitHub without transcripts, video URLs or provider tokens. The Shared chapter lookup requests a video-specific JSON file from GitHub Pages, so its path includes the current video identifier as described above.
 
 For timestamp generation, timestamped transcript text is sent through the selected provider: the user's signed-in ChatGPT or Grok account, or Google Gemini authenticated with the user's API key. For provider summary generation, the current production prompt sends the timestamp-stripped transcript to the selected provider. These requests are associated with the user's provider account so that the provider can authenticate the request and return the result. The app prepares bounded title, channel, cleaned-description, duration, and caption-source context at its local summary boundary, but the production provider prompt does not currently include that metadata.
 

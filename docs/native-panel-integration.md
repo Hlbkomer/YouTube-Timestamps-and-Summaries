@@ -7,7 +7,7 @@ This note documents the implemented move from the extension-owned YouTube sideba
 ## Goals
 
 - Prefer YouTube's native `In this video` panel when it exists.
-- Import YouTube's creator chapters, automatic chapters, and `Key moments` into the compact extension Chapters view by default. If absent, reuse the public GitHub Shared chapter record before generating. See [shared chapters](shared-chapters.md).
+- Show Shared or Channel chapters in the compact extension Chapters view, using the order in Settings. Channel chapters include YouTube's creator chapters, automatic chapters, and `Key moments`. See [shared chapters](shared-chapters.md).
 - Generate our own transcript-based chapters when YouTube does not provide chapters, when the global setting says to always generate, or when the Chapters footer overrides the current video.
 - Keep `Summary` in the same native panel.
 - Reuse YouTube's native `Transcript` tab and hide the native `Timeline` chip in the integrated row.
@@ -56,7 +56,7 @@ Key `content.js` state:
 
 Key `content.js` flows:
 
-- `applyNativeChaptersIfAvailable()` runs before provider timestamp generation, converts YouTube chapter data to compact timestamp rows, and marks their source when the preference/override allows it.
+- `applyPreferredChapters()` uses the selected order to import Shared or Channel rows before provider timestamp generation.
 - `switchVideoChapterSource()` sets the current-video override directly on the page, clears the current chapter result, keeps the Chapters surface selected, and starts the existing timestamp generation path when generated chapters are requested.
 - `chapterSourceSwitch()` exposes the alternate source action only when it is valid; generated results offer YouTube chapters only after native rows were actually discovered.
 - `getPanelMount()` chooses native-panel placement first and transcript-confirmed standalone sidebar placement second.
@@ -140,22 +140,14 @@ The automated regression tests cover direct Close from Chapters, Close from a re
 
 The [October 18 history audit](timeline-history-audit-2026-10-18.md) records the earlier decision to preserve an available Timeline tab. The subsequent explicit user request to hide Timeline supersedes that presentation policy. Native Timeline recognition, handoff, and sibling-close handling remain for compatibility with YouTube state; the historical Timeline interaction tests below cover those internal paths, rather than a visible Timeline button.
 
-If YouTube already has native chapters:
+When Channel chapters are selected:
 
-- the extension uses those chapters by default
-- timestamp generation is skipped for that video unless the global setting or current-video override requests generated chapters
 - the YouTube timestamps and labels are rendered as compact rows in our `Chapters` tab
 - the native YouTube `Chapters` or `Key moments` chip is hidden to avoid a duplicate, roomier list
 - a small caption identifies YouTube as the source
 - `Summary` remains available
 
-If YouTube has no native chapters:
-
-- the extension generates transcript-based timestamps as `Chapters`
-- generated chapters appear in the native panel
-- the active chapter is bolded as video playback moves
-
-If the native panel cannot be mounted, the extension falls back to the standalone sidebar only after shared transcript discovery succeeds.
+When generation is selected, transcript-based chapters appear in the same panel and the active chapter is highlighted during playback. If the native panel cannot be mounted, validated existing chapters or a usable transcript can support the standalone sidebar.
 
 ## Unified Chapter Source And Presentation
 
@@ -164,9 +156,9 @@ Chapter source selection and chapter presentation are intentionally separate:
 - `View channel chapters` means “switch to timestamps and labels supplied by YouTube.” It does not mean “show YouTube's native card list.”
 - `Generate chapters from transcript` means the matching generated result does not exist yet and must be created with the selected provider.
 - `View generated chapters` means a matching generated result is already cached and switching does not start another provider request.
-- Both sources render through the same compact extension `Chapters` view, use the same timestamp-link behavior, copy control, scrolling, and active-row highlight.
-- Imported rows end with `Channel chapters.` and, when timestamp generation is available, either `Generate chapters from transcript` or `View generated chapters` according to cache state. Copied imported rows end with `Channel chapters.`
-- Generated rows use `Chapters generated with <model> in <time>.` When YouTube chapters were actually discovered, the caption adds a `View channel chapters` action.
+- All sources use the same compact `Chapters` view, timestamp links, copy control, scrolling, and active-row highlight.
+- Imported rows and copied text carry `Channel chapters.` or `Shared chapters.` attribution. Generated rows use `Chapters generated with <model> in <time>.`
+- The footer advances to the next available source in the Settings order, looping back after the last source.
 
 YouTube's chapter-like surface is treated first as a discovery signal and then as a data source. The extension does not hide that surface merely because a `Chapters` or `Key moments` label exists. It waits until one of these outcomes is stable:
 
@@ -264,26 +256,18 @@ The content script owns source discovery, the displayed result, and the per-vide
 Source precedence is:
 
 1. An explicit footer choice for the current video from `chapterSourceOverrideByVideoKey`.
-2. The companion-app default: `preferNative` or `alwaysGenerate`.
-3. Native rows when the default prefers them and detection resolves `available`.
-4. Generated rows when generation is preferred or native detection resolves `unavailable`.
+2. The companion-app preference, which orders Shared and Channel sources ahead of generation or chooses generation directly.
+3. Each fallback becomes eligible when the sources ahead of it are unavailable.
 
-The displayed result's `state.timestampsSource` is the rendering authority: `youtubeChapters` produces the YouTube attribution and generated results produce the provider/time attribution. Detection remains monotonic for that video. A source action changes only that video's session override; a different video starts from the companion-app default unless it already has its own session override.
+The displayed result's `state.timestampsSource` controls the attribution. A footer action chooses a source for the current video in the current tab. The choice can carry over if the viewer returns to that video while its session data is retained. Reloading the tab clears the footer choice, so Settings determines the order again.
 
-Footer presentation follows these rules:
-
-- YouTube result with a connected timestamp provider and no matching generated cache: `Channel chapters.` followed on the next line by `Generate chapters from transcript`
-- YouTube result with a matching cached result: `Channel chapters.` followed on the next line by `View generated chapters`
-- YouTube result without an available timestamp provider: show only the YouTube attribution
-- generated result with discovered YouTube rows: `Chapters generated with <model> in <time>.` followed on the next line by `View channel chapters`
-- generated result without YouTube rows, or while native discovery is unresolved: show only the generation attribution
-- Summary captions never show a chapter source action
+The footer offers a single action for the next available source, beginning after the displayed source in the Settings order. It waits for discovery before skipping a source and displays only attribution when no alternate is available. Summary captions display attribution only.
 
 All chapter footer variants use a compact left-aligned caption after the final chapter, separated by the same standard result spacing used for summary captions. When present, the source action is a block-level second line with no terminal punctuation. Only the action is underlined, and it inherits the caption's normal font weight.
 
 The action is a semantic button styled as a small link. It is routed through the same stable `page-controls.js` capture boundary as Chapters, Summary, Copy, and timestamp links, so a YouTube rerender cannot leave it visibly present but detached from its handler. Switching to generated chapters reuses a cached generated result when available; otherwise it starts the existing transcript/provider generation flow. Switching to YouTube chapters uses cached extracted rows and never displays YouTube's roomier native list.
 
-When native chapters or Key moments are found, `applyNativeChaptersIfAvailable()` sets the timestamps result to chapter text and marks the source as `youtubeChapters`. That source marker prevents provider timestamp generation for that video and makes the compact result caption say the chapters came from YouTube.
+When Channel chapters win, `applyPreferredChapters()` sets the result source to `youtubeChapters`. When Shared chapters win, it uses `sharedChapters`. Both sources satisfy the Chapters tab and supply its attribution.
 
 Native chapter resolution never satisfies or suppresses Summary. If the configured summary engine is available, Summary starts independently and shares the video's transcript fetch with any other consumer. A late provider-status refresh can also start an unattempted Summary even when Chapters was already resolved or attempted.
 
@@ -291,30 +275,32 @@ The chapter source preference lives in shared app-group settings as `generation.
 
 Supported values:
 
-- `preferNative`: prefer Channel chapters, then Shared chapters, then Generated chapters.
-- `alwaysGenerate`: skip Channel and Shared chapter reuse and generate chapters when a transcript, video duration and provider connection are available.
+- `preferShared`: use Shared chapters, then Channel chapters, then Generated chapters. This is the default for fresh and former **Prefer existing chapters** settings.
+- `preferChannel`: use Channel chapters, then Shared chapters, then Generated chapters.
+- `alwaysGenerate`: use Generated chapters, then Shared chapters, then Channel chapters. The picker calls this **Generated chapters first**. Invalid generated chapter rows surface the validation error.
 
-Generated Chapters use the shared prompt and parser for ChatGPT, Grok and Gemini. Model timestamp values are preserved and checked against the actual video duration. Invalid clocks, missing titles or out-of-video rows show the offending returned line in an error, and no partial result is saved. There is no cue matching or timestamp alignment. See [the generation workflow](generation-workflow.md).
+Generated Chapters use the shared prompt and parser for ChatGPT, Grok and Gemini. Model timestamp values are preserved and checked against the actual video duration when available. Invalid clocks, missing titles or out-of-video rows show the offending returned line in an error, and no partial result is saved. See [the generation workflow](generation-workflow.md).
 
 ## Chapter Source Preference And Override
 
 The companion app exposes the global chapter source preference. It remains the default for each video. The Safari toolbar popup now contains only the Settings action; it does not inspect the active tab or hold chapter-source state.
 
-The Chapters footer offers the valid alternate source for the current video:
+The Chapters footer cycles through the available sources for the current video in Settings order. The action advances from the displayed source and wraps around to the first eligible source.
 
 - `Generate chapters from transcript` / `View generated chapters`: select generated extension chapters for the current video session. The label reflects whether a matching cached result already exists and is omitted when timestamp generation is unavailable.
 - `View channel chapters`: select extracted YouTube chapters for the current video session. This action is omitted until usable native rows exist.
+- `View shared chapters`: select the video's validated Shared library record.
 
 Important implementation points:
 
 - the companion app persists the shared `GenerationSettings.chapterPreference`
 - the content script stores per-video session overrides in `chapterSourceOverrideByVideoKey`
 - `switchVideoChapterSource()` applies the override directly; no runtime-message relay is involved
-- `applyNativeChaptersIfAvailable()` skips YouTube native chapters when generated chapters are preferred or forced
+- `applyPreferredChapters()` applies eligible existing sources in the order set in the companion app
 - `state.nativeChaptersOverridden` lets `native-panel.js` reflect the override in tab visibility
 - `chapter-state.js` owns the 30-second native-discovery grace and monotonic status merge
 - the native panel hides YouTube's native `Chapters` or `Key moments` chip whenever the compact extension `Chapters` tab presents imported or replacement rows
-- existing timestamp generation, transcript fetching, alignment, caching, and active-row highlighting are reused
+- existing timestamp generation, transcript fetching, caching and active-row highlighting are reused
 - the generated footer does not render a YouTube-source action when the active video has no extracted native chapter rows
 
 This replacement is panel-only. It does not rewrite YouTube's player scrubber chapter segments.
@@ -469,7 +455,7 @@ If neither a genuine native shell nor a usable transcript exists, the extension 
 
 The native transcript fallback never expands a generic video description. Even inside `ytd-video-description-transcript-section-renderer`, a control must carry recognized transcript semantics such as `Show transcript` or localized `Prepis`; renderer ancestry alone is not evidence because captionless live pages can expose an empty or reused shell containing unrelated controls. This guard is paired with strict native-shell recognition so a transcript-free Description surface cannot be mistaken for, or opened in place of, `In this video`.
 
-When the configured preference is to use YouTube chapters when available, a newly committed video can have a short, legitimate chapter-source discovery phase before generation begins. The unified Chapters surface renders `Checking for YouTube chapters...` during that phase instead of the generic empty-state copy. Its tab uses the same busy ellipsis as generation, and a duplicate YouTube-owned Chapters chip is hidden only while the decision is pending. Discovery then resolves directly to migrated YouTube/Key moments chapters or to transcript-backed generation; if the native source cannot be migrated, its chip is restored.
+The unified Chapters surface renders `Checking for existing chapters...` while the selected source order is being resolved. Its tab uses the same busy ellipsis as generation. The result uses Shared or Channel chapters when available in that order, or starts transcript-backed generation once both sources are unavailable.
 
 Do not remove the transcript-backed fallback until the native path has been tested across enough YouTube layouts.
 
@@ -495,8 +481,8 @@ When changing this area, test:
 - imported and generated `Chapters` active-row highlighting during playback and seeking
 - companion app chapter source setting
 - Safari popup contains Settings only and does not request `activeTab`
-- native result footer shows `Generate chapters from transcript` before generation and `View generated chapters` after the matching result is cached
-- generated result footer shows `View channel chapters` only when extracted YouTube rows exist
+- the footer follows the selected order from each current source and skips unavailable sources
+- the footer shows `Generate chapters from transcript` when generation is next and `View generated chapters` when the matching result is cached
 - chapter source footer is left-aligned with no blank line or preserved indentation before it
 - switching native -> generated -> native repeatedly preserves the correct rows, attribution, active highlight, and source action
 - without a connected timestamp provider, the native result remains intact and does not offer a generation action
@@ -526,7 +512,7 @@ When changing this area, test:
 - while Chapters is visible, use `Show transcript` and confirm the page does not scroll to or reveal a second transcript-only panel beneath the integrated shell
 - YouTube SPA navigation between videos
 - watch-to-watch navigation when `yt-navigate-start` has no destination URL
-- watch-to-watch navigation with delayed native chapter discovery shows `Checking for YouTube chapters...` immediately, never the generic empty-state copy, and does not duplicate the YouTube Chapters chip
+- watch-to-watch navigation with delayed chapter discovery shows `Checking for existing chapters...` and avoids a duplicate YouTube Chapters chip
 - watch-to-live and live-to-watch navigation
 - navigation recovery when the finish event is missing but the URL changes
 - homepage/feed-to-video navigation forces a real reload so Safari injects the watch-page content scripts

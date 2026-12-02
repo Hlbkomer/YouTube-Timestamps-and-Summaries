@@ -198,7 +198,7 @@ test("transcript discovery never expands a generic Description panel", () => {
     );
     assert.match(
         contentSource,
-        /const nativeMountAvailable = Boolean\(nativePanel\.getMount\(\)\)\s*&& nativePanelContentAvailable\(videoKey\)/,
+        /function chapterGenerationSurfaceAvailable\(videoKey\) \{[\s\S]{0,160}Boolean\(nativePanel\.getMount\(\)\) && nativePanelContentAvailable\(videoKey\)/,
     );
     assert.match(
         contentSource,
@@ -491,10 +491,10 @@ test("resolved chapter sources refresh the in-panel source footer without popup 
     assert.match(contentSource, /"View generated chapters"/);
     assert.match(contentSource, /"Generate chapters from transcript"/);
     assert.match(contentSource, /label: "View channel chapters"/);
-    assert.match(contentSource, /cachedGenerationResult\(watchVideoKey\(\), "timestamps"\)/);
+    assert.match(contentSource, /const hasCachedGeneratedChapters = Boolean\(cachedGenerationResult\(videoKey, "timestamps"\)\?\.text\)/);
     assert.match(
         contentSource,
-        /function chapterSourceSwitch\(kind\)[\s\S]{0,260}hasReusedChapterResult\(\) && canGenerateTimestamps\(\)/,
+        /function chapterSourceSwitch\(kind\)[\s\S]{0,530}chapterState\.nextChapterSource\(state\.settings\.chapterPreference, currentSource,/,
     );
     assert.match(
         contentSource,

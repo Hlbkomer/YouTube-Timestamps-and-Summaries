@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.25: 2026-12-02
+
+- Default to Shared chapters, then Channel chapters, then Generated chapters. The app setting controls which source comes first, and the Chapters footer cycles through the available sources in the same order.
+- Generate chapters as soon as the transcript is ready, even if the video duration is unknown. Use a known duration to reject out-of-range timestamps and keep invalid model output visible as an error.
+- Share model catalog refresh and validation across the app and Safari extension. The catalog can update compatible model choices and request settings without a new app build. Keep valid saved choices and use the standard default fallback for unsupported choices.
+- Verify new Gemini keys through model metadata. Include the provider-reported model and available reasoning and usage details in generation diagnostics.
+
 ## v1.24: 2026-11-30
 
 - Add Shared chapters from a public GitHub library, reusing prepared chapter text before starting a model request. Use the source names Channel chapters, Shared chapters and Generated chapters.

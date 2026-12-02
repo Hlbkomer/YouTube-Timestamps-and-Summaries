@@ -1,6 +1,6 @@
 # Shared chapters: design and bot setup
 
-Version 1.24 reads a public library of pre-generated chapters. The bot generates once with search grounding, and every extension user can reuse the same stored result without spending model usage again. The library uses a GitHub repository and GitHub Pages, with no database or application server.
+Since version 1.24, the extension reads a public library of pre-generated chapters. The bot generates once with search grounding, and every extension user can reuse the same stored result without spending model usage again. The library uses a GitHub repository and GitHub Pages.
 
 - Repository: [Hlbkomer/YouTube-Shared-Chapters](https://github.com/Hlbkomer/YouTube-Shared-Chapters)
 - Bot instructions and publisher helper: [BOT_SETUP.md](https://github.com/Hlbkomer/YouTube-Shared-Chapters/blob/main/BOT_SETUP.md)
@@ -17,9 +17,9 @@ The former comment-reading code, author matching, pagination and comment fixture
 
 ## Sources and presentation
 
-Source order under **Prefer existing chapters when available** is **Channel chapters**, **Shared chapters**, then **Generated chapters** with the user's chosen model. **Always generate chapters** and the per-video generated-chapter override still apply. Captions and source-switch buttons use those names. Shared chapters appear as ordinary clickable rows, with the existing seeking, copying and playback highlighting. No comment link or extra comment controls are present. Summary generation is independent.
+**Shared chapters first** is the default, with Channel chapters and Generated chapters as fallbacks. **Channel chapters first** checks Channel chapters before Shared chapters and then generates if both are unavailable. **Generated chapters first** puts generation ahead of Shared and Channel chapters in that order. The Chapters footer cycles through available sources in Settings order, starting from the displayed source. Shared chapters use the same clickable rows, seeking, copying and playback highlighting as the other sources. Summary generation is independent.
 
-Shared chapters can be shown without a cloud-provider connection or transcript. A missing file, malformed response or temporary library outage falls back to normal generation when available. Previously displayed results remain stable for the video session.
+Shared chapters can be shown without a cloud-provider connection or transcript. A missing file, malformed response or temporary library outage advances to the next source in Settings order. Previously displayed results remain stable for the video session.
 
 ## Public record format
 
@@ -83,6 +83,6 @@ JavaScript checks cover known-path lookup results, all 19 seed chapters, video/d
 
 Shared chapters ship in GitHub version 1.24/build 10. Publication and package evidence are in [the release record](release-1.24-readiness.md). App Store publication remains deferred; the user continues bot publishing/backfill independently.
 
-During initial Shared chapter validation on November 29, 2026, all 135 JavaScript checks, 66 signed Debug native cases (70 runs) and six data-repository publisher/validator tests passed. This was before parking the official ChatGPT preview; current full-candidate counts are 135 JavaScript checks and 57 native cases, recorded in the release checklist. The normal Debug rebuild and strict signature verification passed. The public Pages response for `9mFfyMWGKiw` was read without credentials and parsed by the actual sidebar module into 19 chapters, from `00:00` to `58:47`. The built extension contains `shared-chapters.js` and no obsolete comment-reader resource.
+During initial Shared chapter validation on November 29, 2026, all 135 JavaScript checks, 66 signed Debug native cases (70 runs) and six data-repository publisher/validator tests passed. The public Pages response for `9mFfyMWGKiw` was read without credentials and parsed by the sidebar module into 19 chapters, from `00:00` to `58:47`. The [1.25 release record](release-1.25-readiness.md) covers the updated chapter source order and footer.
 
 The separate data repository is public at commit `15be53a0cbd3eed684d1e63ecc1d0d4ac2deb8b2`. Its [validation and deployment run](https://github.com/Hlbkomer/YouTube-Shared-Chapters/actions/runs/46294183568) completed successfully. Only that repository was pushed. The bot's publisher credential, scheduling integration and bulk backfill remain for the bot environment.

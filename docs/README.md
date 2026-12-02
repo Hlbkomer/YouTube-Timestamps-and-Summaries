@@ -1,6 +1,6 @@
 # Documentation
 
-Published GitHub version **1.24/build 10**, November 30, 2026. GitHub publication, download verification and website deployment are recorded in [the release record](release-1.24-readiness.md). App Store upload/submission remains deferred.
+GitHub version **1.25/build 11**. Package, download and website verification are tracked in [the release record](release-1.25-readiness.md). App Store distribution is separate.
 
 ## Current implementation
 
@@ -21,9 +21,9 @@ Published GitHub version **1.24/build 10**, November 30, 2026. GitHub publicatio
 
 ## Release preparation
 
-- [1.24 release record](release-1.24-readiness.md), [GitHub notes](github-release-1.24.md), [cumulative App Store What's New](app-store-whats-new-1.24.txt).
+- [1.25 release record](release-1.25-readiness.md), [GitHub notes](github-release-1.25.md), [cumulative App Store What's New](app-store-whats-new-1.25.txt).
 - [Changelog](../CHANGELOG.md), [release procedure](../RELEASING.md), [App Store preparation](../APP_STORE_PREP.md), [App Store copy/privacy worksheet](../APP_STORE_CONNECT_COPY.md).
-- Previous records: [1.23](release-1.23-readiness.md), [1.2](release-1.2-readiness.md), [1.1](release-1.1-readiness.md). Their notes describe those releases, not the development candidate.
+- Previous records: [1.24](release-1.24-readiness.md), [1.23](release-1.23-readiness.md), [1.2](release-1.2-readiness.md), [1.1](release-1.1-readiness.md).
 
 ## Historical decisions and evidence
 

@@ -1,6 +1,6 @@
 # Generation workflow
 
-Version 1.24/build 10, November 29, 2026. This document describes the active Codex-based build. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
+Version 1.25/build 11. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
 
 ## 1. Open a supported video
 
@@ -10,19 +10,21 @@ Video navigation invalidates old generation identities. A result for the previou
 
 ## 2. Choose the chapter source
 
-With **Prefer existing chapters**, the source order is:
+The **Chapters** setting controls which source wins:
 
-1. **Channel chapters**, supplied through YouTube.
-2. **Shared chapters**, read from the public GitHub Pages library.
-3. **Generated chapters**, made from the transcript with the selected provider/model.
+| Setting | Source order |
+| --- | --- |
+| **Shared chapters first** (default) | Shared → Channel → Generated |
+| **Channel chapters first** | Channel → Shared → Generated |
+| **Generated chapters first** | Generated → Shared → Channel |
 
-**Always generate chapters** and an explicit per-video Generated choice bypass chapter reuse. Once a result is displayed, late discovery does not silently replace it. Footer actions let the user switch between available sources.
+The extension reads Shared chapters from the public GitHub Pages library, Channel chapters from YouTube, and generates chapters from the transcript using the selected model. A lower-priority source waits for the higher-priority source to resolve. Generated-first falls back when generation is unavailable or fails. Invalid generated chapter rows still produce the validation error. The footer advances to the next available source in the same Settings order and loops back to the first source. The chosen source applies to that video in the current tab.
 
-Channel and Shared chapters need no provider connection or transcript generation request. The extension does not read comments. The separate bot prepares Shared chapters and publishes JSON; the app only reads those files. A missing, invalid or unavailable library record falls back to normal generation.
+Channel and Shared chapters need no provider connection or transcript generation request. The separate bot prepares Shared chapters and publishes JSON. If the library record is missing, invalid or unavailable, the extension tries the next source in Settings order.
 
 ## 3. Retrieve and reuse the transcript
 
-Chapters generation, Summary and transcript copying share one transcript fetch/cache per video. The extension first tries passive YouTube transcript/caption sources. After failure it can read or open YouTube's native Transcript panel as a fallback. A visible transcript can be used even when the direct caption endpoint fails.
+Chapters generation, Summary and transcript copying share one transcript fetch/cache per video. The extension first tries passive YouTube transcript/caption sources. Each network request has a five-second timeout covering the response and its body. A timeout advances to another caption track or source. The extension can read or open YouTube's native Transcript panel if the network sources fail.
 
 Generated Chapters receive the timestamped transcript. Provider Summary receives a copy with timestamp prefixes removed. Apple Intelligence can keep timing locally while planning its work, then removes timestamps from model prompts.
 
@@ -30,13 +32,11 @@ Existing Channel/Shared chapters suppress chapter generation, while Summary can 
 
 ## 4. Start the selected model request
 
-Settings choose the chapter provider/model and the summary setting. The background routes cloud jobs to ChatGPT/Codex, Grok or Gemini, or local Summary to Apple Intelligence. Model defaults, low thinking and cost order are unchanged. There is no automatic switch to another provider/model after an error.
+Settings choose the chapter provider/model and the summary engine. Each job captures that selection and uses it to read and write its cache. The background verifies the selection against native settings before routing to ChatGPT/Codex, Grok, Gemini or Apple Intelligence. A missing or changed setting surfaces as an error before a generation request starts.
 
 Each cloud result uses one provider generation request. ChatGPT, Grok and Gemini use the same system instruction and chapter prompt from `Shared/ProviderChapterPrompt.swift`, using the previous ChatGPT/Grok wording. There are no Gemini-specific chapter rules. The chapter prompt requests chronological timestamp/title lines grounded in the transcript, useful topic changes and concise titles in the detected caption language. It does not prescribe a chapter count or minimum spacing. No model is asked to critique or rewrite the returned chapters afterward.
 
-Chapter requests also carry the actual video duration for local validation. YouTube video-details duration is preferred; the loaded main media element is a fallback when no ad is playing. This duration is not inferred from the final transcript cue or added as new provider prompt context.
-
-A missing, non-finite or nonpositive duration stops the chapter job before a provider generation request and asks the user to retry once the video has loaded. This also applies to a live stream when no finite duration is available. Summary does not require this chapter-duration check.
+Chapter requests carry the actual video duration when available for local validation. The extension checks YouTube's current and initial player data, then the main media element when no ad is playing. Generation starts as soon as the transcript is ready even if the duration is unknown, including for live streams. The provider receives the timestamped transcript and the shared chapter prompt.
 
 The shared system instruction is:
 
@@ -69,7 +69,7 @@ ChatGPT, Grok and Gemini all call `Shared/ProviderTimestampText.swift` using the
 
 - Recognize timestamp/title pairs. If a provider adds incidental list or Markdown syntax, normalize it to plain chapter rows; chapters never render as a bulleted list. A timestamp with its title on the next line is also parsed.
 - Require a valid nonnegative clock and a nonempty title.
-- Keep times satisfying `0 <= timestamp <= video duration`.
+- When the actual video duration is available, reject any timestamp past the end.
 - Normalize clock spelling for display while preserving its value in seconds.
 - Ignore surrounding prose. An invalid clock, missing title or out-of-video timestamp fails the result and displays the original offending line. No successful partial chapter list is saved. A response with no timestamp/title pairs is also shown in an error rather than silently discarded.
 
@@ -100,8 +100,8 @@ The public Shared library has separate read caches and its own publishing workfl
 
 ## 7. Summary and errors
 
-Summary is a separate job. It uses the chosen cloud summary model or Apple Intelligence on a compatible Mac, reuses the transcript and displays its own result/model/time note. The chapter parser never processes Summary text. Apple Intelligence may plan several local calls for a transcript that does not fit its measured input budget.
+Summary is a separate job. It uses the chosen cloud summary model or Apple Intelligence on a compatible Mac, reuses the transcript and displays its own result/model/time note. Selecting Apple Intelligence keeps the summary local. If it is unavailable, the sidebar reports that state and a cloud summary requires a selection in Settings. Apple Intelligence may plan several local calls for a transcript that does not fit its measured input budget.
 
-Provider errors, known incomplete/truncated responses, unavailable connections, missing transcript and missing chapter duration produce errors rather than a fabricated result. No automatic billed generation retry is added. Chapters and Summary can succeed or fail independently. Native/provider credentials stay in Keychain and are not exposed to YouTube or the Shared library.
+Provider errors, known incomplete/truncated responses, unavailable connections and missing transcripts produce errors rather than a fabricated result. No automatic billed generation retry is added. Chapters and Summary can succeed or fail independently. Native/provider credentials stay in Keychain and are not exposed to YouTube or the Shared library.
 
 For request details and current limits, see [Gemini](gemini-integration.md), [ChatGPT/Codex](chatgpt-integration.md), [Grok](grok-integration.md) and the [architecture](../ARCHITECTURE.md).

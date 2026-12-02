@@ -1,0 +1,7 @@
+• Chapters and summaries appear beside Transcript in YouTube’s “In this video” panel.
+• Shared chapters come first by default. Choose your preferred source and cycle through available chapters in the footer.
+• Generate chapters as soon as captions are ready, even if video duration is unavailable.
+• Choose separate models for chapters and summaries, including ChatGPT, Grok and Gemini. Apple Intelligence summaries are available on compatible Macs.
+• Improved transcript retrieval and navigation between videos.
+
+Gemini requires your own Google AI Studio API key.

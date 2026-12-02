@@ -1,6 +1,6 @@
 # Provider model catalogs
 
-Version 1.24/build 10, November 29, 2026. Models, defaults, low reasoning and ordering are unchanged by the shared chapter-prompt/parser work. All providers use the same chapter instructions; [the workflow](generation-workflow.md) describes generation.
+The companion app and Safari extension share model validation and a cached catalog. [The generation workflow](generation-workflow.md) describes how each request uses its selected model.
 
 ## Current choices
 
@@ -18,19 +18,20 @@ Valid saved selections remain authoritative. Unsupported settings use the existi
 
 The active connection uses Codex device-code authorization and `https://chatgpt.com/backend-api/codex/responses`, not the public plan-usage API. Requests use the app's own identity, streaming SSE, `store: false` and explicit low reasoning for the curated models. Sampling parameters, tools and output-token overrides are omitted. See [ChatGPT integration](chatgpt-integration.md) for the parked official preview.
 
-The companion merges its built-in models with this repository's [`model-catalog.json`](model-catalog.json) from `main`. Requests contain no transcript, video URL or provider token. The in-memory cache lasts one hour, with failed requests retried after 15 minutes. The native HTTP fetch bypasses URLSession's stale response cache. Local choices remain usable if the catalog is unavailable.
+### Shared catalog
 
-Remote IDs must use the supported `gpt-` shape and pass generic local validation. Catalog exclusions can hide retired entries, including built-in options in older clients. They do not map a saved setting to a replacement model. The picker does not filter by account, silently select another model or promise that every listed model is authorized for every ChatGPT plan/workspace. A successful generation request is needed to establish actual access; public API-key availability is not sufficient.
+Both targets read the last valid copy of [`model-catalog.json`](model-catalog.json) from the app group. The app refreshes the public file from `main` after one hour and retries failed refreshes after 15 minutes. The extension can start a job using the local catalog. Built-in models supply the initial catalog and fill gaps for providers with no remote entries. Catalog requests contain only the public catalog URL and ordinary HTTP headers.
 
-### Updating the repository catalog
+The JSON uses `version: 1`. Each provider supplies its models as `id` and `label` pairs in display order for ChatGPT and Gemini. Grok keeps version order and adds compatible discovered models. `defaultModelID` optionally selects an eligible default, `reasoningEffort: "low"` sets a verified request option, and Gemini entries include `maxOutputTokens`. `enabled: false` and catalog exclusions hide picker choices. `unsupportedModelIDs` makes a choice ineligible for generation and uses the generic settings fallback. A still-valid saved choice can remain visible even if it is hidden for new selections.
 
-1. Confirm the model ID and request compatibility from official documentation, then test through this app's Codex connection with an authorized account.
-2. Add an `id` and clear `label` under `providers.openaiCodex.models`.
-3. Use `enabled: false` to hide an entry temporarily. Catalog exclusions remove picker options without introducing settings remapping.
-4. Update `updatedAt`, run appropriate checks and ship any required native request change before publishing its catalog entry to existing clients.
-5. Publish only when authorized. Existing clients read the catalog from `main`, subject to the in-memory refresh interval.
+The ChatGPT list is curated. Model access depends on the connected Codex account and plan. A completed request establishes access for the tested account. Public API-key availability alone cannot establish Codex access.
 
-The current format requires `providers.openaiCodex.models`; unknown fields are ignored. `enabled` defaults to true. See the JSON file for the authoritative IDs and exclusions.
+### Adding a model
+
+1. Verify the exact ID, text generation support, and request options in the provider documentation. For Gemini, confirm the output ceiling in the model metadata.
+2. Update the JSON entry and `updatedAt`. Keep the existing default unless testing supports a deliberate change.
+3. Use a short timestamped transcript to check both production Chapters and Summary. With authorization for live requests, check the connected account's access, returned model, effort, and elapsed time. The existing diagnostics record these when reported.
+4. Publish the catalog when authorized. A new request format requires an app update before enabling that model for existing clients.
 
 ## Grok
 
@@ -38,10 +39,10 @@ With a connected account, the companion requests `https://api.x.ai/v1/language-m
 
 ## Gemini
 
-The built-in IDs are `gemini-4-neon`, `gemini-4-hydrogen` and `gemini-flash-latest`. Arbitrary Gemini IDs are rejected before URL construction. Flash is an alias; actual returned model versions appear in result notes. Neon/Hydrogen allow 65,536 combined thinking/output tokens; Flash allows 16,384. All three use the same LOW-thinking request policy and Developer API key connection. See [Gemini integration](gemini-integration.md).
+The built-in IDs are `gemini-4-neon`, `gemini-4-hydrogen` and `gemini-flash-latest`. The shared catalog can add compatible models with verified request limits. Flash is a rolling alias. The result uses the version Google reports. Setup checks the key against the models list and accepts a compatible `generateContent` model. See [Gemini integration](gemini-integration.md).
 
 ## History and validation
 
 Earlier price snapshots, model additions/removals and the temporary Sol 6.1 comparison are in [catalog history](history/model-catalog-history.md). The active catalog has three ChatGPT and three Gemini models, with no Sol 6.1, Gemini Flash-Lite or Argon choice. Carbon was not offered.
 
-Current release validation evidence is 135 JavaScript checks and 57 signed Debug native cases, plus a successful Debug rebuild/signature check. These checks do not prove live account/model access. Exact evidence and remaining manual tests are in [the release checklist](release-1.24-readiness.md).
+The [1.25 release record](release-1.25-readiness.md) records catalog validation, signed Debug tests and package checks. Account-specific model access is verified when an authenticated request completes.

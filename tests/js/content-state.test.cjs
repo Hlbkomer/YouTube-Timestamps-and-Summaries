@@ -246,7 +246,7 @@ test("panel shows a neutral checking state until a definitive provider status ar
     assert.match(contentSource, /statusKnown: false,/);
     assert.match(
         contentSource,
-        /function renderActiveContent\(\) \{[\s\S]{0,500}if \(statusGatesActiveTab && !state\.statusKnown\) \{\s*return renderStatusPendingState\(\);/,
+        /function renderActiveContent\(\) \{[\s\S]{0,700}if \(statusGatesActiveTab && !state\.statusKnown\) \{\s*return renderStatusPendingState\(\);/,
     );
     assert.match(contentSource, /Checking provider status\.\.\./);
     assert.match(contentSource, /data-retry-status>Try Again</);

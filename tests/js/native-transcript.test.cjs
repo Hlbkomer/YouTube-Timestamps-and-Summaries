@@ -175,15 +175,17 @@ for (const failure of ["request rejected", "empty result"]) {
         const state = {
             errors: {}, debug: {}, isLoading: {}, generationDurationsMs: {}, generationEngineLabels: {},
             generationIDs: { timestamps: 0 },
+            settings: {},
         };
         const context = vm.createContext({
             state,
             canStartGeneration: () => true,
             getVideoKey: () => "R1pem1wABlk",
-            shouldWaitForNativeChapterDetection: () => false,
-            applyNativeChaptersIfAvailable: () => false,
+            shouldWaitForChapterDiscovery: () => false,
+            applyPreferredChapters: () => false,
             restoreCachedGenerationText: () => false,
             render() {}, logDebug() {},
+            beginGeneratedChapterFallback() {},
             isCurrentGeneration: () => true,
             transcriptOrchestrator: {
                 get: async () => {
@@ -196,7 +198,7 @@ for (const failure of ["request rejected", "empty result"]) {
         const next = /\n(?:async )?function /g;
         next.lastIndex = start + 1;
         const end = next.exec(source)?.index ?? source.length;
-        vm.runInContext(source.slice(start, end), context);
+        vm.runInContext(sourceBetween("function generationSelection(", "function videoGenerationCachePrefix(") + source.slice(start, end), context);
         await context.generate("timestamps");
         assert.equal(state.isLoading.timestamps, false);
         assert.equal(state.errors.timestamps, "Couldn’t retrieve this video’s transcript from YouTube.");

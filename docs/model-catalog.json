@@ -1,20 +1,24 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-29",
+  "updatedAt": "2026-12-02",
   "providers": {
     "openaiCodex": {
+      "defaultModelID": "gpt-6-luna",
       "models": [
         {
           "id": "gpt-6.2-sol",
-          "label": "GPT-6.2 Sol"
+          "label": "GPT-6.2 Sol",
+          "reasoningEffort": "low"
         },
         {
           "id": "gpt-6.1-terra",
-          "label": "GPT-6.1 Terra"
+          "label": "GPT-6.1 Terra",
+          "reasoningEffort": "low"
         },
         {
           "id": "gpt-6-luna",
-          "label": "GPT-6 Luna"
+          "label": "GPT-6 Luna",
+          "reasoningEffort": "low"
         }
       ],
       "excludedModelIDs": [
@@ -29,6 +33,23 @@
         "gpt-5.4-mini"
       ],
       "excludedModelIDPrefixes": []
+    },
+    "googleGemini": {
+      "defaultModelID": "gemini-4-hydrogen",
+      "models": [
+        { "id": "gemini-4-neon", "label": "Gemini 4 Neon", "reasoningEffort": "low", "maxOutputTokens": 65536 },
+        { "id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "reasoningEffort": "low", "maxOutputTokens": 65536 },
+        { "id": "gemini-flash-latest", "label": "Gemini Flash (latest)", "reasoningEffort": "low", "maxOutputTokens": 16384 }
+      ]
+    },
+    "xaiOAuth": {
+      "defaultModelID": "grok-4.7",
+      "models": [
+        { "id": "grok-4.7", "label": "Grok 4.7", "reasoningEffort": "low" },
+        { "id": "grok-4.6", "label": "Grok 4.6", "reasoningEffort": "low" },
+        { "id": "grok-4.5", "label": "Grok 4.5", "reasoningEffort": "low" },
+        { "id": "grok-4.3", "label": "Grok 4.3" }
+      ]
     }
   }
 }

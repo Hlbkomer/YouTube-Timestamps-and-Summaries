@@ -2,7 +2,7 @@
 
 ## Chapter output parsing
 
-Grok uses the same `ProviderTimestampText.parsed` implementation as ChatGPT and Gemini. It keeps the model's timestamp values and accepts valid clock/title pairs within the actual video duration. Common formatting is tolerated. The former exact transcript-cue check is removed. There is no timestamp snapping, chapter-count or title-length ceiling, sorting or duplicate removal. Missing video duration stops generation before the provider request, with a retry message. Invalid model timestamp rows are shown with their returned text in an error, and no partial result is saved. Chapters render as plain timestamp/title rows. All three providers also use the same system instruction and chapter prompt from `Shared/ProviderChapterPrompt.swift`, with the previous ChatGPT/Grok wording. See [the generation workflow](generation-workflow.md).
+Grok uses the same `ProviderTimestampText.parsed` implementation as ChatGPT and Gemini. It keeps the model's timestamp values and accepts valid clock/title pairs, with an end-of-video check when the duration is available. Common formatting is tolerated. The former exact transcript-cue check is removed. There is no timestamp snapping, chapter-count or title-length ceiling, sorting or duplicate removal. Generation proceeds with an unknown duration. Invalid model timestamp rows are shown with their returned text in an error, and no partial result is saved. Chapters render as plain timestamp/title rows. All three providers also use the same system instruction and chapter prompt from `Shared/ProviderChapterPrompt.swift`, with the previous ChatGPT/Grok wording. See [the generation workflow](generation-workflow.md).
 
 ## Purpose
 

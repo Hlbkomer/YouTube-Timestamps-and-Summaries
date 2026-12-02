@@ -140,22 +140,24 @@ struct GeminiTests {
         GeminiMockProtocol.fixture.configure(status: 403, json: ["error": ["message": "fake-first-key"]])
         await #expect(throws: GeminiAPIError.self) { try await client.connect(apiKey: "fake-first-key") }
         #expect(try client.savedKey() == nil)
-        GeminiMockProtocol.fixture.configure(status: 200, json: ["name": "models/unexpected"])
+        GeminiMockProtocol.fixture.configure(status: 200, json: ["models": [[
+            "name": "models/gemini-4-neon", "supportedGenerationMethods": ["embedContent"],
+        ], ["name": "models/unexpected", "supportedGenerationMethods": ["generateContent"]]]])
         await #expect(throws: GeminiAPIError.self) { try await client.connect(apiKey: "fake-first-key") }
         #expect(try client.savedKey() == nil)
-        GeminiMockProtocol.fixture.configure(status: 200, json: [
-            "name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"],
-        ])
+        let compatibleList = ["models": [[
+            "name": "models/gemini-4-neon", "supportedGenerationMethods": ["generateContent"],
+        ]]]
+        GeminiMockProtocol.fixture.configure(status: 200, json: compatibleList)
         try await client.connect(apiKey: "fake-first-key")
         #expect(try client.savedKey() == "fake-first-key")
         #expect(client.statusPayload()["connected"] as? Bool == true)
         #expect(!String(describing: client.statusPayload()).contains("fake-first-key"))
         #expect(GeminiMockProtocol.fixture.lastRequest?.httpMethod == "GET")
-        #expect(GeminiMockProtocol.fixture.lastRequest?.url?.lastPathComponent == "gemini-4-hydrogen")
+        #expect(GeminiMockProtocol.fixture.lastRequest?.url?.path == "/v1beta/models")
+        #expect(GeminiMockProtocol.fixture.lastRequest?.value(forHTTPHeaderField: "x-goog-api-key") == "fake-first-key")
 
-        GeminiMockProtocol.fixture.configure(status: 200, json: [
-            "name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"],
-        ])
+        GeminiMockProtocol.fixture.configure(status: 200, json: compatibleList)
         await #expect(throws: GeminiAPIError.self) { try await client.connect(apiKey: "fake-second-key") }
         #expect(try client.savedKey() == "fake-first-key")
         #expect(GeminiMockProtocol.fixture.lastRequest == nil)
@@ -223,6 +225,7 @@ struct GeminiTests {
         #expect((rejected["error"] as? String)?.contains("No chapters were saved.") == true)
         let rejectedDebug = try #require(rejected["debug"] as? [String: Any])
         #expect(rejectedDebug["acceptedChapterCount"] as? Int == 0)
+        #expect(rejectedDebug["invalidChapters"] as? Bool == true)
         #expect(rejectedDebug["providerModel"] as? String == resolvedModel)
         #expect(rejectedDebug["responseTextLength"] as? Int == "00:00 Valid chapter\n[03:01] Beyond video".count)
 
@@ -234,7 +237,7 @@ struct GeminiTests {
         #expect(try client.savedKey() == "fake-test-key")
     }
 
-    @Test func unknownVideoDurationStopsBeforeGeminiGeneration() async throws {
+    @Test func unknownVideoDurationAllowsGeminiGeneration() async throws {
         let (client, store) = Self.testClient()
         defer { try? store.remove("gemini.apiKey") }
         try store.set("fake-test-key", for: "gemini.apiKey")
@@ -242,9 +245,9 @@ struct GeminiTests {
         let result = await GeminiGenerationService(client: client).generateTimestamps(
             transcript: "[00:00] Start", model: "gemini-flash-latest"
         )
-        #expect(result["ok"] as? Bool == false)
-        #expect((result["error"] as? String)?.contains("video duration is unavailable") == true)
-        #expect(GeminiMockProtocol.fixture.lastRequest == nil)
+        #expect(result["ok"] as? Bool == true)
+        #expect(result["text"] as? String == "00:00 Start")
+        #expect(GeminiMockProtocol.fixture.lastRequest?.url?.lastPathComponent == "gemini-flash-latest:generateContent")
         #expect(try client.savedKey() == "fake-test-key")
     }
 

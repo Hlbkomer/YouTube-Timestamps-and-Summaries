@@ -15,6 +15,8 @@ const {
     renderSummaryHTML: renderFormattedSummaryHTML,
 } = globalThis.YouTubeTimestampsHelpers;
 const chapterState = globalThis.YouTubeTimestampsChapterState;
+const { normalizedChapterPreference } = chapterState;
+const DISPLAYED_CHAPTER_SOURCES = { youtubeChapters: "native", sharedChapters: "shared", generated: "generated" };
 const sharedChapters = globalThis.YouTubeTimestampsSharedChapters;
 const contentState = globalThis.YouTubeTimestampsContentState;
 const transcriptOrchestration = globalThis.YouTubeTimestampsTranscriptOrchestrator;
@@ -71,6 +73,7 @@ const STATUS_REQUEST_RETRY_DELAY_MS = 1000;
 const PENDING_GENERATION_START_GRACE_MS = 30000;
 const VIDEO_SESSION_CACHE_LIMIT = 8;
 const TRANSCRIPT_TRACK_WAIT_ATTEMPTS = 16;
+const CAPTION_REQUEST_TIMEOUT_MS = 5000;
 const NAVIGATION_URL_CHECK_INTERVAL_MS = 500;
 const NAVIGATION_TRANSITION_GRACE_MS = 3 * 1000;
 const NAVIGATION_RECONCILE_DELAYS_MS = [100, 300, 700, 1500, 3000, 5000];
@@ -139,6 +142,7 @@ let state = {
     // load, or Safari is still waking the background page). Until then the
     // panel shows a neutral checking state instead of "not available".
     statusKnown: false,
+    chapterPreferenceKnown: false,
     statusChecking: false,
     timestampsAvailable: false,
     summaryAvailable: false,
@@ -146,7 +150,7 @@ let state = {
         providerID: "openaiCodex",
         modelID: "gpt-6-luna",
         summaryEngine: "selectedModel",
-        chapterPreference: "preferNative",
+        chapterPreference: "preferShared",
     },
     activeTab: "timestamps",
     nativeExtensionTab: "",
@@ -154,6 +158,7 @@ let state = {
     nativePanelDismissed: false,
     userSelectedTab: false,
     nativeChaptersOverridden: false,
+    generatedChaptersFailure: "",
     timestampsText: "",
     timestampsSource: "",
     summaryText: "",
@@ -411,7 +416,7 @@ function defaultActiveTab() {
     return defaultGenerationTab(currentGenerationStatus());
 }
 
-function generationResultCacheKey(videoKey, kind) {
+function generationSelection(kind) {
     const providerID = state.settings.providerID || "provider";
     const modelID = kind === "summary"
         ? state.settings.summaryModelID || state.settings.modelID || "model"
@@ -420,13 +425,17 @@ function generationResultCacheKey(videoKey, kind) {
         ? state.settings.summaryEngine || "selectedModel"
         : "timestamps";
 
+    return { providerID, modelID, summaryEngine };
+}
+
+function generationResultCacheKey(videoKey, kind, selection = generationSelection(kind)) {
     return [
         "youtube-timestamps-generation",
         videoKey || "",
         kind,
-        providerID,
-        modelID,
-        summaryEngine,
+        selection.providerID,
+        selection.modelID,
+        selection.summaryEngine,
     ].join(":");
 }
 
@@ -490,10 +499,6 @@ function touchVideoSession(videoKey) {
     videoRetention.touch(videoKey, protectedVideoSessionKeys());
 }
 
-function pendingGenerationCacheKey(videoKey, kind) {
-    return `${generationResultCacheKey(videoKey, kind)}:pending`;
-}
-
 function normalizeCachedGenerationResult(value) {
     if (!value) {
         return null;
@@ -534,8 +539,7 @@ function normalizeCachedGenerationResult(value) {
     };
 }
 
-function cachedGenerationResult(videoKey, kind) {
-    const key = generationResultCacheKey(videoKey, kind);
+function cachedGenerationResult(videoKey, kind, key = generationResultCacheKey(videoKey, kind)) {
     const inMemory = normalizeCachedGenerationResult(generationResultCache.get(key));
     if (inMemory) {
         return inMemory;
@@ -557,13 +561,12 @@ function cachedGenerationResult(videoKey, kind) {
     return null;
 }
 
-function rememberGeneratedText(videoKey, kind, text, metadata = {}) {
+function rememberGeneratedText(key, text, metadata = {}) {
     const generatedText = String(text || "").trim();
-    if (!videoKey || !generatedText) {
+    if (!generatedText) {
         return;
     }
 
-    const key = generationResultCacheKey(videoKey, kind);
     const result = {
         text: generatedText,
         engineLabel: String(metadata.engineLabel || "").trim(),
@@ -582,9 +585,9 @@ function rememberGeneratedText(videoKey, kind, text, metadata = {}) {
     }
 }
 
-function readPendingGeneration(videoKey, kind) {
+function readPendingGeneration(key) {
     try {
-        const rawValue = window.sessionStorage?.getItem(pendingGenerationCacheKey(videoKey, kind)) || "";
+        const rawValue = window.sessionStorage?.getItem(`${key}:pending`) || "";
         if (!rawValue) {
             return null;
         }
@@ -598,7 +601,7 @@ function readPendingGeneration(videoKey, kind) {
             : createdAt + PENDING_GENERATION_START_GRACE_MS;
 
         if (!graceDeadline || Date.now() > graceDeadline) {
-            clearPendingGeneration(videoKey, kind);
+            clearPendingGeneration(key);
             return null;
         }
 
@@ -609,15 +612,15 @@ function readPendingGeneration(videoKey, kind) {
             timeoutMs: Number(pending.timeoutMs || MIN_GENERATION_TIMEOUT_MS),
         };
     } catch (_) {
-        clearPendingGeneration(videoKey, kind);
+        clearPendingGeneration(key);
         return null;
     }
 }
 
-function writePendingGeneration(videoKey, kind, pending) {
+function writePendingGeneration(key, pending) {
     try {
         window.sessionStorage?.setItem(
-            pendingGenerationCacheKey(videoKey, kind),
+            `${key}:pending`,
             JSON.stringify(pending)
         );
     } catch (_) {
@@ -626,8 +629,8 @@ function writePendingGeneration(videoKey, kind, pending) {
     }
 }
 
-function rememberPendingGenerationStart(videoKey, kind, timeoutMs) {
-    writePendingGeneration(videoKey, kind, {
+function rememberPendingGenerationStart(key, timeoutMs) {
+    writePendingGeneration(key, {
         jobId: "",
         createdAt: Date.now(),
         deadline: Date.now() + timeoutMs,
@@ -635,8 +638,8 @@ function rememberPendingGenerationStart(videoKey, kind, timeoutMs) {
     });
 }
 
-function rememberPendingGenerationJob(videoKey, kind, jobId, timeoutMs) {
-    writePendingGeneration(videoKey, kind, {
+function rememberPendingGenerationJob(key, jobId, timeoutMs) {
+    writePendingGeneration(key, {
         jobId,
         createdAt: Date.now(),
         deadline: Date.now() + timeoutMs,
@@ -644,16 +647,16 @@ function rememberPendingGenerationJob(videoKey, kind, jobId, timeoutMs) {
     });
 }
 
-function clearPendingGeneration(videoKey, kind, jobId = "") {
+function clearPendingGeneration(key, jobId = "") {
     try {
         if (jobId) {
-            const pending = readPendingGeneration(videoKey, kind);
+            const pending = readPendingGeneration(key);
             if (pending?.jobId && pending.jobId !== jobId) {
                 return;
             }
         }
 
-        window.sessionStorage?.removeItem(pendingGenerationCacheKey(videoKey, kind));
+        window.sessionStorage?.removeItem(`${key}:pending`);
     } catch (_) {
         // Nothing to clear.
     }
@@ -858,10 +861,6 @@ function nativeChaptersText(chapters) {
         .join("\n");
 }
 
-function normalizedChapterPreference(value) {
-    return value === "alwaysGenerate" ? "alwaysGenerate" : "preferNative";
-}
-
 function normalizedChapterSourceOverride(value) {
     return value === "generated" || value === "native" || value === "shared" ? value : "";
 }
@@ -922,6 +921,23 @@ function scheduleChapterSourceFooterRefresh(videoKey) {
 function playerResponseForVideo(videoKey) {
     const response = getPlayerResponse();
     return response?.videoDetails?.videoId === videoKey ? response : null;
+}
+
+function chapterVideoDurationFallback(videoKey) {
+    // Safari can read the initial page data while the playback element is still loading.
+    const initialResponse = getInitialPlayerResponse(videoKey);
+    if (initialResponse?.videoDetails?.videoId === videoKey) {
+        const initialDuration = providerVideoMetadata(initialResponse).durationSeconds;
+        if (initialDuration) return initialDuration;
+    }
+
+    const playerVideoKey = getPlayerResponse()?.videoDetails?.videoId;
+    if (playerVideoKey && playerVideoKey !== videoKey) return 0;
+    const player = document.querySelector("#movie_player:not(.ad-showing):not(.ad-interrupting)");
+    const watchVideoID = player?.closest("ytd-watch-flexy[video-id]")?.getAttribute("video-id");
+    if (watchVideoID && watchVideoID !== videoKey) return 0;
+    const duration = player?.querySelector("video.html5-main-video")?.duration;
+    return Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : 0;
 }
 
 function liveNativeChapters(videoKey) {
@@ -1056,88 +1072,110 @@ function nativePanelContentAvailable(videoKey = currentVideoKey || getVideoKey()
 
 function shouldGenerateChaptersInsteadOfNative(videoKey = currentVideoKey || getVideoKey() || "") {
     const override = chapterSourceOverride(videoKey);
-    if (override === "generated") {
-        return true;
-    }
-
-    if (override === "native" || override === "shared") {
-        return false;
-    }
-
-    return normalizedChapterPreference(state.settings.chapterPreference) === "alwaysGenerate";
+    return override === "generated" || (!override && state.settings.chapterPreference === "alwaysGenerate"
+        && generatedChapterStatus(videoKey) === "available");
 }
 
-function shouldWaitForNativeChapterDetection(videoKey = currentVideoKey || getVideoKey() || "") {
-    return !shouldGenerateChaptersInsteadOfNative(videoKey)
-        && (nativeChapterDetectionStatus(videoKey) === "pending" || sharedChapterLookup.status(videoKey) === "pending");
+function chapterPreferenceReady() {
+    return state.chapterPreferenceKnown || state.statusKnown || Boolean(state.statusError);
+}
+
+function chapterGenerationSurfaceAvailable(videoKey) {
+    return transcriptOrchestrator.hasAvailableTranscript(videoKey)
+        || (Boolean(nativePanel.getMount()) && nativePanelContentAvailable(videoKey));
+}
+
+function generatedChapterStatus(videoKey) {
+    if (state.timestampsSource === "generated" || state.isLoading.timestamps
+        || state.generatedChaptersFailure === "invalid") return "available";
+    if (state.generatedChaptersFailure === "unavailable") return "unavailable";
+    if (!state.statusKnown && !state.statusError) return "pending";
+    if (cachedGenerationResult(videoKey, "timestamps")) return "available";
+    if (!canGenerateTimestamps() || (transcriptOrchestrator.status(videoKey) === "unavailable"
+        && !chapterGenerationSurfaceAvailable(videoKey))) return "unavailable";
+    return "available";
+}
+
+function chapterSourceDecision(videoKey) {
+    const preference = normalizedChapterPreference(state.settings.chapterPreference);
+    const override = chapterSourceOverride(videoKey);
+    if (!chapterPreferenceReady() && !override) return "pending";
+    const generatedStatus = !override && preference === "alwaysGenerate" ? generatedChapterStatus(videoKey) : undefined;
+    const useExisting = !override && (preference !== "alwaysGenerate" || generatedStatus === "unavailable");
+    return chapterState.preferredChapterSource({
+        preference,
+        override,
+        channelStatus: useExisting ? nativeChapterDetectionStatus(videoKey) : undefined,
+        sharedStatus: useExisting ? sharedChapterLookup.status(videoKey) : undefined,
+        generatedStatus,
+    });
+}
+
+function shouldWaitForChapterDiscovery(videoKey = watchVideoKey()) {
+    return Boolean(videoKey) && chapterSourceDecision(videoKey) === "pending";
 }
 
 function isTimestampChapterDiscoveryPending(videoKey = currentVideoKey || getVideoKey() || "") {
     return !state.timestampsText
-        && !state.errors.timestamps
+        && (!state.errors.timestamps || state.generatedChaptersFailure === "unavailable")
         && !state.isLoading.timestamps
-        && shouldWaitForNativeChapterDetection(videoKey);
+        && shouldWaitForChapterDiscovery(videoKey);
 }
 
 function syncGeneratedChapterOverrideState(videoKey = currentVideoKey || getVideoKey() || "") {
     state.nativeChaptersOverridden = shouldGenerateChaptersInsteadOfNative(videoKey);
 }
 
-function applyNativeChaptersIfAvailable(videoKey = currentVideoKey || getVideoKey() || "") {
+function applyPreferredChapters(videoKey = watchVideoKey()) {
+    if (!videoKey || videoKey !== currentVideoKey || videoKey !== watchVideoKey()) return false;
     syncGeneratedChapterOverrideState(videoKey);
-    if (state.nativeChaptersOverridden) {
-        return false;
+    if (state.timestampsText) return false;
+
+    const source = chapterSourceDecision(videoKey);
+    if (source === "shared") {
+        const shared = sharedChapterLookup.peek(videoKey);
+        return shared ? applyReusedChapters(videoKey, shared.chapters, "sharedChapters", "Shared chapters") : false;
     }
-
-    // A resolved result is stable for this video. YouTube can expose its
-    // chapter payload late (for example after returning from fullscreen), but
-    // it must not replace generated chapters or trigger a new render loop.
-    if (
-        !videoKey
-        || state.timestampsSource === "youtubeChapters"
-        || state.timestampsSource === "generated"
-        || state.timestampsSource === "sharedChapters"
-        || chapterSourceOverride(videoKey) === "shared"
-    ) {
-        return false;
+    if (source === "native") {
+        const chapters = nativeChaptersForVideo(videoKey);
+        return chapters.length > 0 && applyReusedChapters(videoKey, chapters, "youtubeChapters", "YouTube");
     }
-
-    const chapters = nativeChaptersForVideo(videoKey);
-    if (chapters.length === 0) {
-        return false;
-    }
-
-    return applyReusedChapters(videoKey, chapters, "youtubeChapters", "YouTube");
-}
-
-function applySharedChaptersIfAvailable(videoKey = watchVideoKey()) {
-    if (!videoKey || videoKey !== watchVideoKey() || shouldGenerateChaptersInsteadOfNative(videoKey)
-        || state.timestampsText || nativeChapterDetectionStatus(videoKey) === "pending") return false;
-    const shared = sharedChapterLookup.peek(videoKey);
-    if (!shared) return false;
-    return applyReusedChapters(videoKey, shared.chapters, "sharedChapters", "Shared chapters");
+    return source === "generated" && restoreCachedGenerationText(videoKey, "timestamps");
 }
 
 function prefetchSharedChapters(videoKey = watchVideoKey()) {
-    if (!videoKey || document.hidden || shouldGenerateChaptersInsteadOfNative(videoKey)
-        || state.timestampsText || nativeChapterCache.has(videoKey)) return null;
-    if (sharedChapterLookup.status(videoKey) === "available") {
-        if (applySharedChaptersIfAvailable(videoKey)) scheduleNativePanelRefresh();
-        return null;
+    if (!videoKey || videoKey !== watchVideoKey() || document.hidden || !chapterPreferenceReady()) return null;
+    const preference = normalizedChapterPreference(state.settings.chapterPreference);
+    const override = chapterSourceOverride(videoKey);
+    if (!state.timestampsText) {
+        if (override === "generated" || override === "native") return null;
+        if (preference === "alwaysGenerate" && generatedChapterStatus(videoKey) !== "unavailable") return null;
+        if (preference === "preferChannel" && nativeChapterDetectionStatus(videoKey) === "available") return null;
     }
-    if (sharedChapterLookup.status(videoKey) === "unavailable") return null;
+
+    const status = sharedChapterLookup.status(videoKey);
+    if (status === "available" || status === "unavailable") return null;
     if (sharedChapterRequests.has(videoKey)) return sharedChapterRequests.get(videoKey);
     const lookup = sharedChapterLookup.get(videoKey);
     if (sharedChapterLookup.status(videoKey) === "unknown") return lookup;
     const request = lookup.then(() => {
-        if (videoKey !== watchVideoKey()) return;
-        applyNativeChaptersIfAvailable(videoKey) || applySharedChaptersIfAvailable(videoKey);
+        if (videoKey !== currentVideoKey || videoKey !== watchVideoKey()) return;
+        applyPreferredChapters(videoKey);
+        render();
         scheduleNativePanelRefresh();
     }).finally(() => {
         if (sharedChapterRequests.get(videoKey) === request) sharedChapterRequests.delete(videoKey);
     });
     sharedChapterRequests.set(videoKey, request);
     return request;
+}
+
+function beginGeneratedChapterFallback(videoKey, kind) {
+    if (kind !== "timestamps" || videoKey !== watchVideoKey()
+        || state.settings.chapterPreference !== "alwaysGenerate" || chapterSourceOverride(videoKey)) return;
+    state.generatedChaptersFailure = "unavailable";
+    if (applyPreferredChapters(videoKey)) scheduleNativePanelRefresh();
+    prefetchSharedChapters(videoKey);
 }
 
 function applyReusedChapters(videoKey, chapters, source, author) {
@@ -1159,11 +1197,12 @@ function applyReusedChapters(videoKey, chapters, source, author) {
     if (wasGeneratingTimestamps) {
         state.generationIDs.timestamps += 1;
     }
-    clearPendingGeneration(videoKey, "timestamps");
+    clearPendingGeneration(generationResultCacheKey(videoKey, "timestamps"));
     logDebug(
         "timestamps",
         `chapters: using ${chapters.length} chapter${chapters.length === 1 ? "" : "s"} from ${author}`
     );
+    if (source === "youtubeChapters") prefetchSharedChapters(videoKey);
 
     return true;
 }
@@ -1205,6 +1244,10 @@ function getPageCaptionTracks(videoKey) {
     ]);
 }
 
+function fetchCaptionResponse(url, options) {
+    return fetch(url, { ...options, signal: AbortSignal.timeout(CAPTION_REQUEST_TIMEOUT_MS) });
+}
+
 async function fetchInnertubePlayerTracks(videoKey) {
     if (innertubePlayerTrackCache.has(videoKey)) {
         return innertubePlayerTrackCache.get(videoKey);
@@ -1217,7 +1260,7 @@ async function fetchInnertubePlayerTracks(videoKey) {
 
     // Mirrors youtube-transcript-api's working path: ask the player endpoint as
     // an Android client, then fetch captionTracks from that response.
-    const response = await fetch(`https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(apiKey)}&prettyPrint=false`, {
+    const response = await fetchCaptionResponse(`https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(apiKey)}&prettyPrint=false`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -1253,7 +1296,7 @@ async function fetchTimedTextTracks(videoKey) {
     url.searchParams.set("type", "list");
     url.searchParams.set("v", videoKey);
 
-    const response = await fetch(url.toString(), { credentials: "include" });
+    const response = await fetchCaptionResponse(url.toString(), { credentials: "include" });
     if (!response.ok) {
         throw new Error(`Timed-text track list failed with ${response.status}.`);
     }
@@ -1319,6 +1362,7 @@ async function getCaptionTracks(videoKey) {
             source: "timed text",
             tracks: [],
             error: error?.message || String(error),
+            timedOut: error?.name === "TimeoutError" || error?.name === "AbortError",
         };
     }
 }
@@ -1600,7 +1644,7 @@ async function innertubeTranscriptRequest(apiKey, body, headers) {
 
     let lastResponse = null;
     for (const url of urls) {
-        const response = await fetch(url, {
+        const response = await fetchCaptionResponse(url, {
             method: "POST",
             credentials: "include",
             headers,
@@ -1725,7 +1769,7 @@ async function fetchTranscript(track) {
     let lastError = "";
 
     for (const url of transcriptURLCandidates(track.baseUrl)) {
-        const response = await fetch(url, { credentials: "include" });
+        const response = await fetchCaptionResponse(url, { credentials: "include" });
         if (!response.ok) {
             const body = await response.text().catch(() => "");
             lastError = body
@@ -2125,6 +2169,7 @@ function applyGenerationText(kind, text, metadata = {}) {
 
     state.timestampsText = generatedText;
     state.timestampsSource = "generated";
+    state.generatedChaptersFailure = "";
     state.errors.timestamps = "";
     if (metadata.engineLabel) {
         rememberGenerationEngineLabel(kind, metadata.engineLabel);
@@ -2132,6 +2177,7 @@ function applyGenerationText(kind, text, metadata = {}) {
     if (metadata.durationMs > 0) {
         state.generationDurationsMs[kind] = Math.max(0, Number(metadata.durationMs || 0));
     }
+    prefetchSharedChapters();
     return true;
 }
 
@@ -2170,7 +2216,7 @@ async function tryTranscriptTracks(videoKey, kind, source, tracks) {
 
 async function resolveTranscript(videoKey, kind, { allowNativePanelOpen = true } = {}) {
     for (let attempt = 0; attempt < TRANSCRIPT_TRACK_WAIT_ATTEMPTS; attempt += 1) {
-        const { source, tracks, error } = await getCaptionTracks(videoKey);
+        const { source, tracks, error, timedOut } = await getCaptionTracks(videoKey);
         if (tracks.length > 0) {
             let lastError = "";
 
@@ -2220,6 +2266,11 @@ async function resolveTranscript(videoKey, kind, { allowNativePanelOpen = true }
             }
 
             throw new Error(lastError || "Caption tracks returned no transcript lines.");
+        }
+
+        if (timedOut) {
+            logTranscriptDebug(kind, "transcript: timed-text lookup timed out. Trying another source.");
+            break;
         }
 
         if (attempt === 0) {
@@ -2579,6 +2630,7 @@ function removeStandalonePanels() {
 }
 
 function resetPanelState() {
+    state.generatedChaptersFailure = "";
     nativePanel.clearTranscriptCopyRefresh();
     nativePanel.clearTabSwitch();
     nativePanel.clearResync();
@@ -2824,10 +2876,19 @@ function chapterSourceSwitch(kind) {
         return null;
     }
 
-    if (hasReusedChapterResult() && canGenerateTimestamps()) {
-        const hasCachedGeneratedChapters = Boolean(
-            cachedGenerationResult(watchVideoKey(), "timestamps")?.text
-        );
+    const videoKey = watchVideoKey();
+    const currentSource = DISPLAYED_CHAPTER_SOURCES[state.timestampsSource];
+    if (!videoKey || videoKey !== currentVideoKey || !currentSource) return null;
+    const hasCachedGeneratedChapters = Boolean(cachedGenerationResult(videoKey, "timestamps")?.text);
+    const next = chapterState.nextChapterSource(state.settings.chapterPreference, currentSource, {
+        native: nativeChapterDetectionStatus(videoKey),
+        shared: sharedChapterLookup.status(videoKey),
+        generated: hasCachedGeneratedChapters || canGenerateTimestamps()
+            ? "available"
+            : state.statusKnown || state.statusError ? "unavailable" : "pending",
+    });
+
+    if (next === "generated") {
         return {
             source: "generated",
             label: hasCachedGeneratedChapters
@@ -2839,16 +2900,11 @@ function chapterSourceSwitch(kind) {
         };
     }
 
-    if (state.timestampsSource === "generated" && hasNativeYouTubeChapters()) {
-        return {
-            source: "native",
-            label: "View channel chapters",
-            title: "View channel chapters for this video",
-        };
-    }
-
-    if (state.timestampsSource === "generated" && sharedChapterLookup.peek(watchVideoKey())) {
+    if (next === "shared") {
         return { source: "shared", label: "View shared chapters", title: "View shared chapters for this video" };
+    }
+    if (next === "native") {
+        return { source: "native", label: "View channel chapters", title: "View channel chapters for this video" };
     }
 
     return null;
@@ -3020,6 +3076,9 @@ function renderStatusPendingState() {
 }
 
 function renderSummaryUnavailableState() {
+    if (state.settings.summaryEngine === "appleIntelligence") {
+        return renderConnectionState("Apple Intelligence is not available on this Mac.");
+    }
     if (state.appleIntelligenceAvailable) {
         return renderConnectionState(`Connect ${providerLabel()} in the companion app to generate summaries with the selected model.`);
     }
@@ -3244,7 +3303,9 @@ function renderActiveContent() {
     if (state.activeTab === "timestamps" && isTimestampChapterDiscoveryPending()) {
         return renderTimestampChapterDiscoveryState();
     }
-    const statusGatesActiveTab = (state.activeTab === "timestamps" && !canGenerateTimestamps() && !state.timestampsText)
+    const showChaptersConnection = state.activeTab === "timestamps" && !canGenerateTimestamps()
+        && !state.timestampsText && !state.errors?.timestamps;
+    const statusGatesActiveTab = showChaptersConnection
         || (state.activeTab === "summary" && (
             !canGenerateSummary()
             || (state.settings.summaryEngine === "appleIntelligence" && !state.appleIntelligenceAvailable)
@@ -3253,7 +3314,7 @@ function renderActiveContent() {
         return renderStatusPendingState();
     }
 
-    if (state.activeTab === "timestamps" && !canGenerateTimestamps() && !state.timestampsText) {
+    if (showChaptersConnection) {
         return renderProviderConnectionState();
     }
 
@@ -3824,6 +3885,8 @@ async function performStatusRefresh() {
         state.statusError = transientFailure
             ? `Couldn’t reach the extension to check provider status. ${statusResult.error}`
             : statusResult.error;
+        if (applyPreferredChapters()) scheduleNativePanelRefresh();
+        prefetchSharedChapters();
         render();
         return false;
     }
@@ -3831,24 +3894,18 @@ async function performStatusRefresh() {
     Object.assign(state, statusResult.value);
     state.statusKnown = true;
     state.settings.chapterPreference = normalizedChapterPreference(state.settings.chapterPreference);
-    const nextChapterPreference = state.settings.chapterPreference;
-    const chapterPreferenceChanged = nextChapterPreference !== previousChapterPreference;
     syncGeneratedChapterOverrideState();
-    const statusVideoKey = currentVideoKey || getVideoKey() || "";
-    if (chapterPreferenceChanged && state.nativeChaptersOverridden && hasReusedChapterResult()) {
-        resetTimestampResultForChapterSourceChange(statusVideoKey);
-        state.nativeExtensionTab = "timestamps";
-        state.nativeYouTubeTab = "";
-    } else if (
-        chapterPreferenceChanged
-        && !state.nativeChaptersOverridden
-        && state.timestampsSource === "generated"
-        && (hasNativeYouTubeChapters(statusVideoKey) || sharedChapterLookup.peek(statusVideoKey))
-    ) {
-        resetTimestampResultForChapterSourceChange(statusVideoKey);
-        state.userSelectedTab = false;
-        applyNativeChaptersIfAvailable(statusVideoKey) || applySharedChaptersIfAvailable(statusVideoKey);
-        state.userSelectedTab = true;
+    if (currentVideoKey && currentVideoKey === watchVideoKey()) {
+        const displayedSource = DISPLAYED_CHAPTER_SOURCES[state.timestampsSource];
+        if (displayedSource && state.settings.chapterPreference !== previousChapterPreference
+            && !chapterSourceOverride(currentVideoKey) && chapterSourceDecision(currentVideoKey) !== displayedSource) {
+            const { activeTab, userSelectedTab } = state;
+            resetTimestampResultForChapterSourceChange(currentVideoKey);
+            state.activeTab = activeTab;
+            state.userSelectedTab = userSelectedTab;
+        }
+        if (applyPreferredChapters(currentVideoKey)) scheduleNativePanelRefresh();
+        prefetchSharedChapters(currentVideoKey);
     }
     if (!state.userSelectedTab) {
         state.activeTab = defaultActiveTab();
@@ -3906,7 +3963,8 @@ async function handleTabSelection(kind) {
 }
 
 function resetTimestampResultForChapterSourceChange(videoKey) {
-    clearPendingGeneration(videoKey, "timestamps");
+    state.generatedChaptersFailure = "";
+    clearPendingGeneration(generationResultCacheKey(videoKey, "timestamps"));
     generationRequestKeys.delete(`${videoKey}:timestamps`);
     state.autogenerationAttempted.timestamps = false;
     state.generationIDs.timestamps += 1;
@@ -3927,12 +3985,12 @@ async function switchVideoChapterSource(source = "generated") {
     }
 
     const videoKey = getVideoKey();
-    if (!videoKey) {
+    if (!videoKey || videoKey !== currentVideoKey) {
         return false;
     }
 
     const nextSource = normalizedChapterSourceOverride(source);
-    if (nextSource === "generated" && !canGenerateTimestamps()) {
+    if (nextSource === "generated" && !canGenerateTimestamps() && !cachedGenerationResult(videoKey, "timestamps")) {
         return false;
     }
 
@@ -3956,7 +4014,7 @@ async function switchVideoChapterSource(source = "generated") {
         state.userSelectedTab = false;
         state.nativeExtensionTab = "";
         state.nativeYouTubeTab = "chapters";
-        applyNativeChaptersIfAvailable(videoKey) || applySharedChaptersIfAvailable(videoKey);
+        applyPreferredChapters(videoKey);
     }
 
     await ensurePanel();
@@ -3971,14 +4029,12 @@ async function switchVideoChapterSource(source = "generated") {
 }
 
 async function maybeGenerateTimestamps() {
-    if (shouldWaitForNativeChapterDetection()) {
-        return;
-    }
-
-    if (applyNativeChaptersIfAvailable()) {
+    if (applyPreferredChapters()) {
         render();
         return;
     }
+    prefetchSharedChapters();
+    if (shouldWaitForChapterDiscovery()) return;
 
     if (!canGenerateTimestamps() || state.timestampsText) {
         return;
@@ -4005,16 +4061,14 @@ async function maybeAutogenerateAnalysis() {
     }
 
     const videoKey = watchVideoKey();
-    const nativeMountAvailable = Boolean(nativePanel.getMount())
-        && nativePanelContentAvailable(videoKey);
-    if (!nativeMountAvailable && !transcriptOrchestrator.hasAvailableTranscript(videoKey)) {
+    if (!chapterGenerationSurfaceAvailable(videoKey)) {
         // Passive discovery owns fallback eligibility. Do not escalate to
         // generation or create transcript errors on a page where the extension
         // has no usable surface.
         return;
     }
 
-    applyNativeChaptersIfAvailable() || applySharedChaptersIfAvailable();
+    applyPreferredChapters();
     prefetchSharedChapters();
     prefetchTranscript();
 
@@ -4023,7 +4077,7 @@ async function maybeAutogenerateAnalysis() {
         canGenerateSummary: canGenerateSummary(),
         timestampsText: state.timestampsText,
         summaryText: state.summaryText,
-        timestampsBlocked: shouldWaitForNativeChapterDetection(),
+        timestampsBlocked: chapterSourceDecision(videoKey) !== "generated",
         attempted: state.autogenerationAttempted,
     });
     if (kinds.length === 0) {
@@ -4048,14 +4102,14 @@ function autogenerateAnalysisInBackground() {
     }
 }
 
-async function waitForPendingGenerationJob(videoKey, kind, generationID) {
+async function waitForPendingGenerationJob(videoKey, kind, generationID, cacheKey) {
     const startedAt = Date.now();
     while (Date.now() - startedAt < PENDING_GENERATION_START_GRACE_MS) {
-        if (!isCurrentGeneration(videoKey, kind, generationID)) {
+        if (!isCurrentGeneration(videoKey, kind, generationID) || cacheKey !== generationResultCacheKey(videoKey, kind)) {
             return null;
         }
 
-        if (kind === "timestamps" && applyNativeChaptersIfAvailable(videoKey)) {
+        if (kind === "timestamps" && applyPreferredChapters(videoKey)) {
             render();
             return null;
         }
@@ -4065,7 +4119,7 @@ async function waitForPendingGenerationJob(videoKey, kind, generationID) {
             return null;
         }
 
-        const pending = readPendingGeneration(videoKey, kind);
+        const pending = readPendingGeneration(cacheKey);
         if (!pending) {
             return null;
         }
@@ -4113,14 +4167,8 @@ async function requestGeneration(kind) {
     if (kind === "timestamps") {
         await prefetchSharedChapters(videoKey);
         if (videoKey !== watchVideoKey() || activeText(kind)) return;
-        if (applyNativeChaptersIfAvailable(videoKey) || applySharedChaptersIfAvailable(videoKey)) { render(); return; }
-    }
-    if (kind === "timestamps" && shouldWaitForNativeChapterDetection(videoKey)) {
-        return;
-    }
-    if (kind === "timestamps" && applyNativeChaptersIfAvailable(videoKey)) {
-        render();
-        return;
+        if (applyPreferredChapters(videoKey)) { render(); return; }
+        if (shouldWaitForChapterDiscovery(videoKey)) return;
     }
 
     if (restoreCachedGenerationText(videoKey, kind)) {
@@ -4145,13 +4193,11 @@ async function generate(kind) {
         return;
     }
 
-    if (kind === "timestamps" && shouldWaitForNativeChapterDetection(videoKey)) {
-        return;
-    }
-    if (kind === "timestamps" && applyNativeChaptersIfAvailable(videoKey)) {
+    if (kind === "timestamps" && applyPreferredChapters(videoKey)) {
         render();
         return;
     }
+    if (kind === "timestamps" && shouldWaitForChapterDiscovery(videoKey)) return;
 
     if (restoreCachedGenerationText(videoKey, kind)) {
         render();
@@ -4161,10 +4207,13 @@ async function generate(kind) {
     state.errors[kind] = "";
     state.debug[kind] = "";
     state.isLoading[kind] = true;
+    if (kind === "timestamps") state.generatedChaptersFailure = "";
     state.generationDurationsMs[kind] = 0;
     state.generationEngineLabels[kind] = "";
     state.generationIDs[kind] += 1;
     const generationID = state.generationIDs[kind];
+    const selection = generationSelection(kind);
+    const cacheKey = generationResultCacheKey(videoKey, kind, selection);
     let generationStartedAt = Date.now();
     logDebug(kind, `started: ${new Date().toLocaleTimeString()}`);
     logDebug(kind, `video: YouTube video detected (${videoKey})`);
@@ -4178,9 +4227,16 @@ async function generate(kind) {
         return;
     }
 
+    if (cacheKey !== generationResultCacheKey(videoKey, kind)) {
+        state.isLoading[kind] = false;
+        render();
+        return;
+    }
+
     if (!transcript?.text) {
         state.isLoading[kind] = false;
         state.errors[kind] = "Couldn’t retrieve this video’s transcript from YouTube.";
+        beginGeneratedChapterFallback(videoKey, kind);
         render();
         return;
     }
@@ -4190,42 +4246,27 @@ async function generate(kind) {
     const requestTranscript = transcriptForGeneration(
         kind,
         transcript?.text || "",
-        usesSelectedProvider
+        usesSelectedProvider && selection.summaryEngine !== "appleIntelligence"
     );
-    const transcriptMetadata = {
-        languageCode: transcript?.languageCode || "",
-        languageLabel: transcript?.languageLabel || "",
-        trackKind: transcript?.trackKind || "",
-        ...providerVideoMetadata(playerResponseForVideo(videoKey)),
-    };
-    // Video details are preferred. The main media element is a fallback once
-    // loaded, excluding pre-roll advertisements from the duration check.
-    if (kind === "timestamps" && !transcriptMetadata.durationSeconds) {
-        const player = document.querySelector("#movie_player:not(.ad-showing)");
-        const duration = Number(player?.querySelector("video")?.duration);
-        if (Number.isFinite(duration) && duration > 0) {
-            transcriptMetadata.durationSeconds = Math.floor(duration);
-        }
-    }
     const generationTimeoutMs = generationTimeoutForTranscript(requestTranscript);
 
     logDebug(kind, `timeout budget: ${Math.round(generationTimeoutMs / 1000)}s`);
     render();
 
     let jobID = "";
-    let pendingGeneration = readPendingGeneration(videoKey, kind);
+    let pendingGeneration = readPendingGeneration(cacheKey);
 
     if (pendingGeneration?.jobId) {
         jobID = pendingGeneration.jobId;
         generationStartedAt = pendingGeneration.createdAt || generationStartedAt;
         logDebug(kind, `requestId: ${jobID}`);
     } else if (pendingGeneration) {
-        pendingGeneration = await waitForPendingGenerationJob(videoKey, kind, generationID);
+        pendingGeneration = await waitForPendingGenerationJob(videoKey, kind, generationID, cacheKey);
         if (!isCurrentGeneration(videoKey, kind, generationID)) {
             return;
         }
 
-        if (activeText(kind)) {
+        if (cacheKey !== generationResultCacheKey(videoKey, kind) || activeText(kind)) {
             state.isLoading[kind] = false;
             render();
             return;
@@ -4239,13 +4280,23 @@ async function generate(kind) {
     }
 
     if (!jobID) {
-        rememberPendingGenerationStart(videoKey, kind, generationTimeoutMs);
+        const transcriptMetadata = {
+            languageCode: transcript.languageCode || "",
+            languageLabel: transcript.languageLabel || "",
+            trackKind: transcript.trackKind || "",
+            ...providerVideoMetadata(playerResponseForVideo(videoKey)),
+        };
+        if (requestKind === "selectedProviderTimestamps" && !transcriptMetadata.durationSeconds) {
+            transcriptMetadata.durationSeconds = chapterVideoDurationFallback(videoKey);
+        }
+        rememberPendingGenerationStart(cacheKey, generationTimeoutMs);
 
         const startResponse = await sendMessageWithTimeout({
             type: "ai:startGenerate",
             kind: requestKind,
             transcript: requestTranscript,
             transcriptMetadata,
+            expectedSettings: selection,
             timeoutMs: generationTimeoutMs,
         }, 20000).catch((error) => {
             logDebug(kind, "generation start request failed", error);
@@ -4264,7 +4315,7 @@ async function generate(kind) {
         }
 
         if (!startResponse?.ok || !startResponse?.jobId) {
-            clearPendingGeneration(videoKey, kind);
+            clearPendingGeneration(cacheKey);
             const debugParts = [];
             if (startResponse?.debug?.layer) {
                 debugParts.push(`layer: ${startResponse.debug.layer}`);
@@ -4284,13 +4335,14 @@ async function generate(kind) {
             }
             state.isLoading[kind] = false;
             state.errors[kind] = startResponse?.error || "The extension could not start the generation job.";
+            beginGeneratedChapterFallback(videoKey, kind);
             render();
             await refreshStatus();
             return;
         }
 
         jobID = startResponse.jobId;
-        rememberPendingGenerationJob(videoKey, kind, jobID, generationTimeoutMs);
+        rememberPendingGenerationJob(cacheKey, jobID, generationTimeoutMs);
         logDebug(kind, `requestId: ${jobID}`);
     }
 
@@ -4307,8 +4359,20 @@ async function generate(kind) {
 
     state.isLoading[kind] = false;
 
+    if (cacheKey !== generationResultCacheKey(videoKey, kind)) {
+        if (response?.ok && (kind === "summary" || parseTimestamps(response.text).length > 0)) {
+            rememberGeneratedText(cacheKey, response.text, {
+                engineLabel: response.engineLabel || selection.modelID,
+                durationMs: Date.now() - generationStartedAt,
+            });
+        }
+        clearPendingGeneration(cacheKey, jobID);
+        render();
+        return;
+    }
+
     if (!response?.ok) {
-        clearPendingGeneration(videoKey, kind, jobID);
+        clearPendingGeneration(cacheKey, jobID);
         const debugParts = [];
         if (response?.debug?.layer) {
             debugParts.push(`layer: ${response.debug.layer}`);
@@ -4329,6 +4393,11 @@ async function generate(kind) {
             logDebug(kind, debugParts.join("\n"));
         }
         state.errors[kind] = response?.error || "The extension did not receive a usable generation response.";
+        if (kind === "timestamps" && response?.debug?.native?.invalidChapters === true) {
+            state.generatedChaptersFailure = "invalid";
+        } else if (kind === "timestamps") {
+            beginGeneratedChapterFallback(videoKey, kind);
+        }
         render();
         await refreshStatus();
         return;
@@ -4341,7 +4410,7 @@ async function generate(kind) {
         if (!cachedResult.durationMs) {
             rememberGenerationDuration(kind, generationStartedAt);
         }
-        clearPendingGeneration(videoKey, kind, jobID);
+        clearPendingGeneration(cacheKey, jobID);
         render();
         return;
     }
@@ -4351,24 +4420,25 @@ async function generate(kind) {
             rememberGenerationEngineLabel(kind, engineLabel);
         }
         rememberGenerationDuration(kind, generationStartedAt);
-        clearPendingGeneration(videoKey, kind, jobID);
+        clearPendingGeneration(cacheKey, jobID);
         render();
         return;
     }
 
     if (!applyGenerationText(kind, response.text, { engineLabel })) {
-        clearPendingGeneration(videoKey, kind, jobID);
+        clearPendingGeneration(cacheKey, jobID);
         state.errors[kind] = unavailableMessage(kind);
+        if (kind === "timestamps") state.generatedChaptersFailure = "invalid";
         render();
         return;
     }
 
     rememberGenerationDuration(kind, generationStartedAt);
-    rememberGeneratedText(videoKey, kind, activeText(kind), {
+    rememberGeneratedText(cacheKey, activeText(kind), {
         engineLabel: state.generationEngineLabels[kind] || engineLabel,
         durationMs: state.generationDurationsMs[kind],
     });
-    clearPendingGeneration(videoKey, kind, jobID);
+    clearPendingGeneration(cacheKey, jobID);
     render();
     return;
 }
@@ -4499,7 +4569,7 @@ async function reconcilePanel() {
 
     syncActiveChapterTracker();
     sharedChapterLookup.cancelExcept(nextVideoKey);
-    if (applyNativeChaptersIfAvailable(nextVideoKey) || applySharedChaptersIfAvailable(nextVideoKey)) {
+    if (applyPreferredChapters(nextVideoKey)) {
         needsRender = true;
     }
     prefetchSharedChapters(nextVideoKey);
@@ -4760,6 +4830,13 @@ async function init() {
 
     if (isWatchPage()) {
         startNativePanelObserver();
+        // Existing sources can resolve while a cloud provider refreshes its sign-in.
+        void sendMessageWithTimeout({ type: "ai:getChapterPreference" }, STATUS_REQUEST_TIMEOUT_MS).then((response) => {
+            if (response?.ok !== true || state.statusKnown) return;
+            state.settings.chapterPreference = normalizedChapterPreference(response.chapterPreference);
+            state.chapterPreferenceKnown = true;
+            scheduleNativePanelRefresh();
+        }).catch(() => {});
     }
     window.addEventListener("focus", handleForegroundRefresh);
     window.addEventListener("resize", () => nativePanel.syncBodyViewport());

@@ -57,7 +57,6 @@ final class GeminiGenerationService {
             guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw GeminiAPIError.requestFailed("This video does not have an available transcript.")
             }
-            if kind == "geminiTimestamps" { try ProviderTimestampText.requireDuration(durationSeconds) }
             let response = try await client.generate(instructions: instructions, prompt: prompt, model: safeModel)
             let returnedModel = response.modelVersion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let resolvedModel = returnedModel.isEmpty ? safeModel : returnedModel
@@ -89,6 +88,7 @@ final class GeminiGenerationService {
                 ? error.localizedDescription
                 : "The Gemini request could not be completed. Check your connection and API key."
             debug["detail"] = message
+            if error is ProviderTimestampError { debug["invalidChapters"] = true }
             return ["ok": false, "error": message, "debug": debug]
         }
     }

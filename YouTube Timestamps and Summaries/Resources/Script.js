@@ -74,18 +74,6 @@ function summaryModelUsesAppleIntelligence(modelID) {
     return String(modelID || "").startsWith("appleIntelligence");
 }
 
-function saveGenerationSettings() {
-    post("saveGenerationSettings", {
-        providerID: providerSelect.value,
-        modelID: modelSelect.value,
-        chapterPreference: chapterPreferenceSelect.value || "preferNative",
-        summaryEngine: summaryModelUsesAppleIntelligence(summarySelect.value)
-            ? "appleIntelligence"
-            : "selectedModel",
-        summaryModelID: summarySelect.value,
-    });
-}
-
 window.renderAppState = function renderAppState(state) {
     renderChecklist();
 
@@ -100,7 +88,7 @@ window.renderAppState = function renderAppState(state) {
 
     renderOptions(providerSelect, providerOptions, selectedProviderID);
     renderOptions(modelSelect, state.modelOptions || [], settings.modelID || "gpt-6-luna");
-    renderOptions(chapterPreferenceSelect, state.chapterPreferenceOptions || [], settings.chapterPreference || "preferNative");
+    renderOptions(chapterPreferenceSelect, state.chapterPreferenceOptions || [], settings.chapterPreference || "preferShared");
     renderOptions(
         summarySelect,
         state.summaryOptions || [],
@@ -205,15 +193,24 @@ openPreferencesButton.addEventListener("click", () => {
     post("openPreferences");
 });
 
-providerSelect.addEventListener("change", saveGenerationSettings);
-
-modelSelect.addEventListener("change", () => {
-    saveGenerationSettings();
+providerSelect.addEventListener("change", () => {
+    post("saveGenerationSettings", { providerID: providerSelect.value });
 });
 
-chapterPreferenceSelect.addEventListener("change", saveGenerationSettings);
+modelSelect.addEventListener("change", () => {
+    post("saveGenerationSettings", { modelID: modelSelect.value });
+});
 
-summarySelect.addEventListener("change", saveGenerationSettings);
+chapterPreferenceSelect.addEventListener("change", () => {
+    post("saveGenerationSettings", { chapterPreference: chapterPreferenceSelect.value || "preferShared" });
+});
+
+summarySelect.addEventListener("change", () => {
+    post("saveGenerationSettings", {
+        summaryEngine: summaryModelUsesAppleIntelligence(summarySelect.value) ? "appleIntelligence" : "selectedModel",
+        summaryModelID: summarySelect.value,
+    });
+});
 
 codexSignInButton.addEventListener("click", () => {
     post("startCodexLogin");

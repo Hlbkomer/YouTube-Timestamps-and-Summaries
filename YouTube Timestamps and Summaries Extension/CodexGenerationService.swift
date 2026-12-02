@@ -32,6 +32,11 @@ final class CodexGenerationService {
     private let authService = CodexAuthService()
     private let summaryPromptVersion = ProviderSummaryPromptVersion.production
 
+    private struct TextResponse {
+        let text: String
+        let diagnostics: [String: Any]
+    }
+
     private struct LanguageContext {
         let code: String
         let label: String
@@ -55,11 +60,9 @@ final class CodexGenerationService {
     ) async -> [String: Any] {
         let startedAt = Date()
         let transcriptText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        let requestedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let safeModel = GenerationSettings.normalizedModelID(
-            requestedModel,
-            providerID: GenerationSettings.chatGPTProviderID
-        )
+        guard let safeModel = GenerationSettings.usableModelID(model, providerID: GenerationSettings.chatGPTProviderID) else {
+            return ["ok": false, "error": "The selected ChatGPT model is unavailable. Choose a model in Settings."]
+        }
         let languageContext = LanguageContext(code: languageCode, label: languageLabel)
 
         do {
@@ -67,16 +70,15 @@ final class CodexGenerationService {
                 throw CodexGenerationError.missingTranscript
             }
 
-            try ProviderTimestampText.requireDuration(durationSeconds)
             let accessToken = try await authService.accessToken()
             logger.log("Starting Codex timestamp generation. model=\(safeModel, privacy: .public) transcriptLength=\(transcriptText.count, privacy: .public)")
-            let rawText = try await requestTimestamps(
+            let response = try await requestTimestamps(
                 transcript: transcriptText,
                 accessToken: accessToken,
                 model: safeModel,
                 languageContext: languageContext
             )
-            let cleanedText = try ProviderTimestampText.parsed(rawText, durationSeconds: durationSeconds)
+            let cleanedText = try ProviderTimestampText.parsed(response.text, durationSeconds: durationSeconds)
             guard !cleanedText.isEmpty else {
                 throw CodexGenerationError.generationFailed("ChatGPT did not return usable timestamps.")
             }
@@ -94,7 +96,7 @@ final class CodexGenerationService {
                     "languageLabel": languageContext.label,
                     "durationMs": Int(Date().timeIntervalSince(startedAt) * 1000),
                     "textLength": cleanedText.count,
-                ],
+                ].merging(response.diagnostics) { _, reported in reported },
             ]
         } catch {
             let rawMessage = error.localizedDescription.isEmpty ? String(describing: error) : error.localizedDescription
@@ -111,6 +113,7 @@ final class CodexGenerationService {
                     "languageLabel": languageContext.label,
                     "durationMs": Int(Date().timeIntervalSince(startedAt) * 1000),
                     "detail": message,
+                    "invalidChapters": error is ProviderTimestampError,
                 ],
             ]
         }
@@ -125,11 +128,9 @@ final class CodexGenerationService {
     ) async -> [String: Any] {
         let startedAt = Date()
         let transcriptText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        let requestedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let safeModel = GenerationSettings.normalizedModelID(
-            requestedModel,
-            providerID: GenerationSettings.chatGPTProviderID
-        )
+        guard let safeModel = GenerationSettings.usableModelID(model, providerID: GenerationSettings.chatGPTProviderID) else {
+            return ["ok": false, "error": "The selected ChatGPT model is unavailable. Choose a model in Settings."]
+        }
         let languageContext = LanguageContext(code: languageCode, label: languageLabel)
 
         do {
@@ -146,13 +147,14 @@ final class CodexGenerationService {
                 videoContext: videoContext
             )
             logger.log("Starting Codex summary generation. model=\(safeModel, privacy: .public) transcriptLength=\(transcriptText.count, privacy: .public)")
-            let text = try await requestCodexText(
+            let response = try await requestCodexText(
                 instructions: summaryRequest.instructions,
                 prompt: summaryRequest.prompt,
                 accessToken: accessToken,
                 model: safeModel,
                 emptyResponseMessage: "ChatGPT returned an empty summary response."
             )
+            let text = response.text
             guard !text.isEmpty else {
                 throw CodexGenerationError.generationFailed("ChatGPT did not return a usable summary.")
             }
@@ -171,7 +173,7 @@ final class CodexGenerationService {
                     "languageLabel": languageContext.label,
                     "durationMs": Int(Date().timeIntervalSince(startedAt) * 1000),
                     "textLength": text.count,
-                ],
+                ].merging(response.diagnostics) { _, reported in reported },
             ]
         } catch {
             let rawMessage = error.localizedDescription.isEmpty ? String(describing: error) : error.localizedDescription
@@ -198,8 +200,8 @@ final class CodexGenerationService {
         accessToken: String,
         model: String,
         languageContext: LanguageContext
-    ) async throws -> String {
-        let rawText = try await requestCodexText(
+    ) async throws -> TextResponse {
+        return try await requestCodexText(
             instructions: ProviderChapterPrompt.instructions,
             prompt: ProviderChapterPrompt.prompt(
                 transcript: transcript, languageCode: languageContext.code, languageLabel: languageContext.label
@@ -208,7 +210,6 @@ final class CodexGenerationService {
             model: model,
             emptyResponseMessage: "ChatGPT returned an empty timestamp response."
         )
-        return rawText
     }
 
     private func userFacingErrorMessage(_ message: String) -> String {
@@ -240,7 +241,7 @@ final class CodexGenerationService {
         accessToken: String,
         model: String,
         emptyResponseMessage: String
-    ) async throws -> String {
+    ) async throws -> TextResponse {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 10 * 60
@@ -268,7 +269,8 @@ final class CodexGenerationService {
             "stream": true,
             "store": false,
         ]
-        if let reasoning = GenerationSettings.chatGPTReasoningRequestValue(for: model) {
+        let reasoning = GenerationSettings.chatGPTReasoningRequestValue(for: model)
+        if let reasoning {
             body["reasoning"] = reasoning
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
@@ -282,6 +284,8 @@ final class CodexGenerationService {
         var fallbackOutput = ""
         var errorBody = ""
         var receivedTerminalEvent = false
+        var diagnostics: [String: Any] = [:]
+        if let effort = reasoning?["effort"] { diagnostics["reasoningEffort"] = effort }
 
         for try await line in bytes.lines {
             if httpResponse.statusCode != 200 {
@@ -323,6 +327,10 @@ final class CodexGenerationService {
             } else if eventType == "response.completed", let response = event["response"] as? [String: Any] {
                 receivedTerminalEvent = true
                 fallbackOutput += outputText(fromResponse: response)
+                if let reportedModel = response["model"] as? String, !reportedModel.isEmpty {
+                    diagnostics["providerModel"] = reportedModel
+                }
+                diagnostics.merge(XAIResponseMetrics.parse(response).debugPayload) { _, reported in reported }
             } else if eventType == "response.failed" || eventType == "response.incomplete" {
                 throw CodexGenerationError.generationFailed(errorMessage(from: event) ?? "ChatGPT failed to generate a response.")
             }
@@ -337,16 +345,12 @@ final class CodexGenerationService {
             )
         }
 
-        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty {
-            return text
-        }
-
-        let fallback = fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fallback.isEmpty else {
+        let streamed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = streamed.isEmpty ? fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines) : streamed
+        guard !text.isEmpty else {
             throw CodexGenerationError.generationFailed(emptyResponseMessage)
         }
-        return fallback
+        return TextResponse(text: text, diagnostics: diagnostics)
     }
 
     private func outputText(fromResponse response: [String: Any]) -> String {

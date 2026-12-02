@@ -1,5 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const resources = "../../YouTube Timestamps and Summaries Extension/Resources";
+const { providerVideoMetadata } = require(`${resources}/youtube-helpers.js`);
 
 const {
     automaticGenerationKinds,
@@ -10,7 +16,144 @@ const {
     generationTimeoutForTranscript,
     invalidateGenerationIDs,
     transcriptForGeneration,
-} = require("../../YouTube Timestamps and Summaries Extension/Resources/generation-orchestrator.js");
+} = require(`${resources}/generation-orchestrator.js`);
+
+function chapterGenerationHarness({ player = {}, initialResponse = null, onPoll } = {}) {
+    const source = fs.readFileSync(path.resolve(__dirname, resources, "content.js"), "utf8");
+    const messages = [];
+    const fallbacks = [];
+    const savedResults = new Map();
+    const state = {
+        generationMode: "selectedProvider", errors: {}, debug: {}, isLoading: {},
+        generationDurationsMs: {}, generationEngineLabels: {}, generationIDs: { timestamps: 0, summary: 0 },
+        settings: { providerID: "googleGemini", modelID: "gemini-4-hydrogen", summaryEngine: "selectedModel" },
+    };
+    const context = vm.createContext({
+        state,
+        document: {
+            querySelector: (selector) => {
+                if (player.ad && selector.includes(":not(.ad-showing)")) return null;
+                return {
+                    closest: () => player.videoID && { getAttribute: () => player.videoID },
+                    querySelector: () => ({ duration: player.duration }),
+                };
+            },
+        },
+        getPlayerResponse: () => player.response,
+        getInitialPlayerResponse: () => initialResponse,
+        getVideoKey: () => "test-video",
+        isCurrentGeneration: (_, kind, id) => state.generationIDs[kind] === id,
+        sleep: () => assert.fail("A generation job must start without waiting for duration"),
+        canStartGeneration: () => true,
+        shouldWaitForChapterDiscovery: () => false,
+        applyPreferredChapters: () => false,
+        restoreCachedGenerationText: () => false,
+        transcriptOrchestrator: { get: async () => ({ text: "[00:00] Intro", languageCode: "en" }) },
+        generationKindForTab,
+        generationTimeoutForTranscript,
+        transcriptForGeneration,
+        providerVideoMetadata,
+        logDebug: () => {},
+        render: () => {},
+        readPendingGeneration: () => null,
+        rememberPendingGenerationStart: () => {},
+        rememberPendingGenerationJob: () => {},
+        clearPendingGeneration: () => {},
+        rememberGeneratedText: (key, text, metadata) => savedResults.set(key, { text, ...metadata }),
+        beginGeneratedChapterFallback: (videoKey, kind) => fallbacks.push([videoKey, kind]),
+        refreshStatus: async () => {},
+        sendMessageWithTimeout: async (message) => {
+            messages.push(message);
+            return { ok: true, jobId: "test-job" };
+        },
+        pollGenerationJob: async () => onPoll ? onPoll(state) : { stale: true },
+    });
+    vm.runInContext([
+        source.slice(source.indexOf("function playerResponseForVideo("), source.indexOf("function liveNativeChapters(")),
+        source.slice(source.indexOf("function generationSelection("), source.indexOf("function videoGenerationCachePrefix(")),
+        source.slice(source.indexOf("async function generate(kind)"), source.indexOf("function parseTimestamps(text)")),
+    ].join("\n"), context);
+    return { messages, state, savedResults, fallbacks, generate: context.generate };
+}
+
+test("Chapters uses the matching initial duration while an ad holds the player", async () => {
+    const harness = chapterGenerationHarness({
+        player: { ad: true, duration: 15 },
+        initialResponse: { videoDetails: { videoId: "test-video", lengthSeconds: "1154" } },
+    });
+    await harness.generate("timestamps");
+
+    assert.equal(harness.messages.length, 1);
+    assert.equal(harness.messages[0].kind, "selectedProviderTimestamps");
+    assert.equal(harness.messages[0].transcriptMetadata.durationSeconds, 1154);
+});
+
+test("Chapters uses the main video duration when it is already loaded", async () => {
+    const harness = chapterGenerationHarness({
+        player: { duration: 1154.7, videoID: "test-video" },
+    });
+    await harness.generate("timestamps");
+
+    assert.equal(harness.messages[0].transcriptMetadata.durationSeconds, 1154);
+});
+
+test("Chapters skips a stale duration and starts generation immediately", async () => {
+    const harness = chapterGenerationHarness({
+        player: { duration: 200, videoID: "previous-video" },
+        initialResponse: { videoDetails: { videoId: "previous-video", lengthSeconds: "200" } },
+    });
+    await harness.generate("timestamps");
+
+    assert.equal(harness.messages.length, 1);
+    assert.equal(harness.messages[0].kind, "selectedProviderTimestamps");
+    assert.equal(harness.messages[0].transcriptMetadata.durationSeconds, 0);
+});
+
+test("Chapters starts immediately when only an ad duration is available", async () => {
+    const harness = chapterGenerationHarness({
+        player: { ad: true, duration: 15, videoID: "test-video" },
+    });
+    await harness.generate("timestamps");
+
+    assert.equal(harness.messages.length, 1);
+    assert.equal(harness.messages[0].transcriptMetadata.durationSeconds, 0);
+});
+
+test("an in-flight result stays with its original model after Settings changes", async () => {
+    const harness = chapterGenerationHarness({
+        onPoll: (state) => {
+            state.settings.summaryModelID = "gemini-4-neon";
+            return { ok: true, text: "Hydrogen result", engineLabel: "Gemini 4 Hydrogen" };
+        },
+    });
+    await harness.generate("summary");
+    assert.equal(harness.messages[0].expectedSettings.modelID, "gemini-4-hydrogen");
+    const key = "youtube-timestamps-generation:test-video:summary:googleGemini:gemini-4-hydrogen:selectedModel";
+    assert.equal(harness.savedResults.get(key)?.text, "Hydrogen result");
+    assert.equal(harness.savedResults.size, 1);
+    assert.equal(harness.state.summaryText, undefined);
+});
+
+test("local Summary keeps timestamped cues and requests the local engine", async () => {
+    const harness = chapterGenerationHarness();
+    harness.state.settings.summaryEngine = "appleIntelligence";
+    harness.state.settings.summaryModelID = "appleIntelligence";
+    await harness.generate("summary");
+    assert.equal(harness.messages[0].transcript, "[00:00] Intro");
+    assert.equal(harness.messages[0].expectedSettings.summaryEngine, "appleIntelligence");
+});
+
+test("provider failures allow fallback while invalid chapter rows stay visible as an error", async () => {
+    for (const invalidChapters of [true, false]) {
+        const error = invalidChapters ? "Invalid timestamp" : "Provider unavailable";
+        const harness = chapterGenerationHarness({
+            onPoll: () => ({ ok: false, error, debug: { native: { invalidChapters } } }),
+        });
+        await harness.generate("timestamps");
+        assert.equal(harness.state.errors.timestamps, error);
+        assert.deepEqual(harness.fallbacks, invalidChapters ? [] : [["test-video", "timestamps"]]);
+    }
+});
 
 test("native chapters never suppress an unattempted automatic summary", () => {
     assert.deepEqual(automaticGenerationKinds({

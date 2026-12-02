@@ -5,7 +5,6 @@ const MIN_NATIVE_TIMEOUT_MS = 6 * 60 * 1000;
 const MAX_NATIVE_TIMEOUT_MS = 20 * 60 * 1000;
 const JOB_RETENTION_MS = 30 * 60 * 1000;
 const JOB_MESSAGE_LIMIT = 80;
-const DEFAULT_SELECTED_MODEL = "gpt-6-luna";
 const jobs = new Map();
 let nextJobID = 0;
 
@@ -139,6 +138,9 @@ function diagnosticInteger(value) {
 }
 
 function appendNativeGenerationDiagnostics(job, debug = {}) {
+    if (debug.model && debug.providerModel && debug.model !== debug.providerModel) {
+        appendJobMessage(job, `model: ${debug.providerModel} (requested ${debug.model})`);
+    }
     if (typeof debug.reasoningEffort === "string" && debug.reasoningEffort) {
         appendJobMessage(job, `reasoning effort: ${debug.reasoningEffort}`);
     }
@@ -228,8 +230,26 @@ async function statusPayload() {
     return await sendNative("getStatus");
 }
 
-async function generationSettingsPayload() {
-    return await sendNative("getGenerationSettings");
+function generationSettingsError(status, expected, kind) {
+    const settings = status?.settings;
+    const summary = kind === "selectedProviderSummary";
+    const modelID = summary ? settings?.summaryModelID : settings?.modelID;
+    if (status?.ok !== true || !["openaiCodex", "xaiOAuth", "googleGemini"].includes(settings?.providerID)
+        || typeof modelID !== "string" || !modelID.trim()
+        || (summary && !["appleIntelligence", "selectedModel"].includes(settings.summaryEngine))) {
+        return "Couldn’t read generation settings. Try again.";
+    }
+    if (expected && (expected.providerID !== settings.providerID || expected.modelID !== modelID
+        || (summary && expected.summaryEngine !== settings.summaryEngine))) {
+        return "Generation settings changed. Select the tab again to retry.";
+    }
+    if (summary && status.summaryAvailable === false && settings.summaryEngine === "appleIntelligence") {
+        return "Apple Intelligence is not available on this Mac.";
+    }
+    if (summary ? status.summaryAvailable === false : status.timestampsAvailable === false) {
+        return "The selected provider is unavailable. Check the connection in Settings.";
+    }
+    return "";
 }
 
 function selectedProviderAction(providerID, kind) {
@@ -249,41 +269,28 @@ function selectedProviderAction(providerID, kind) {
         : "generateCodexSummary";
 }
 
-async function generateSelectedProviderTimestamps(job, transcriptText, nativeTimeoutMs, metadata = {}) {
-    const status = await generationSettingsPayload();
-    const settings = status?.settings || {};
-    const providerID = settings.providerID || "openaiCodex";
-    const model = settings.modelID || DEFAULT_SELECTED_MODEL;
-    const modelLabel = settings.modelLabel || model;
-    job.engineLabel = modelLabel;
+async function generateSelectedProviderTimestamps(job, transcriptText, nativeTimeoutMs, metadata, settings) {
+    const { providerID, modelID } = settings;
+    job.engineLabel = settings.modelLabel || modelID;
     const duration = Number(metadata.durationSeconds);
 
     return await sendNative(selectedProviderAction(providerID, "timestamps"), {
         transcript: transcriptText,
-        model,
+        model: modelID,
         languageCode: metadata.languageCode || "",
         languageLabel: metadata.languageLabel || "",
         durationSeconds: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : 0,
     }, nativeTimeoutMs);
 }
 
-async function generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, metadata = {}) {
-    const status = await generationSettingsPayload();
-    const settings = status?.settings || {};
-    const providerID = settings.providerID || "openaiCodex";
-    const timestampModel = settings.modelID || DEFAULT_SELECTED_MODEL;
-    const summaryModel = settings.summaryModelID || timestampModel;
-    const summaryModelLabel = settings.summaryModelLabel || settings.summaryEngineLabel || summaryModel;
-    const summaryEngine = settings.summaryEngine || "selectedModel";
-    const summaryEngineLabel = summaryEngine === "selectedModel"
-        ? summaryModelLabel
-        : (summaryModelLabel || "Apple Intelligence");
-    job.engineLabel = summaryEngineLabel;
+async function generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, metadata, settings) {
+    const { providerID, summaryModelID, summaryEngine } = settings;
+    job.engineLabel = settings.summaryModelLabel || settings.summaryEngineLabel || summaryModelID;
 
     if (summaryEngine === "selectedModel") {
         return await sendNative(selectedProviderAction(providerID, "summary"), {
             transcript: transcriptText,
-            model: summaryModel,
+            model: summaryModelID,
             languageCode: metadata.languageCode || "",
             languageLabel: metadata.languageLabel || "",
             videoTitle: metadata.videoTitle || "",
@@ -302,7 +309,7 @@ async function generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, m
     }, nativeTimeoutMs);
 }
 
-function startGenerateJob(kind, transcript = "", timeoutMs = MIN_NATIVE_TIMEOUT_MS, metadata = {}) {
+function startGenerateJob(kind, transcript = "", timeoutMs = MIN_NATIVE_TIMEOUT_MS, metadata = {}, expectedSettings) {
     pruneJobs();
     const transcriptText = typeof transcript === "string" ? transcript.trim() : "";
     const nativeTimeoutMs = boundedTimeout(timeoutMs);
@@ -325,10 +332,16 @@ function startGenerateJob(kind, transcript = "", timeoutMs = MIN_NATIVE_TIMEOUT_
 
     void (async () => {
         let response;
-        if (kind === "selectedProviderTimestamps") {
-            response = await generateSelectedProviderTimestamps(job, transcriptText, nativeTimeoutMs, metadata);
-        } else if (kind === "selectedProviderSummary") {
-            response = await generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, metadata);
+        if (kind === "selectedProviderTimestamps" || kind === "selectedProviderSummary") {
+            const status = await sendNative("getGenerationSettings");
+            const error = generationSettingsError(status, expectedSettings, kind);
+            if (error) {
+                response = { ok: false, error };
+            } else if (kind === "selectedProviderTimestamps") {
+                response = await generateSelectedProviderTimestamps(job, transcriptText, nativeTimeoutMs, metadata, status.settings);
+            } else {
+                response = await generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, metadata, status.settings);
+            }
         } else {
             response = {
                 ok: false,
@@ -433,6 +446,9 @@ browser.runtime.onMessage.addListener(async (message) => {
     case "ai:getStatus":
         return await statusPayload();
 
+    case "ai:getChapterPreference":
+        return await sendNative("getChapterPreference");
+
     case "ai:openApp":
         return await sendNative("openContainerApp");
 
@@ -440,7 +456,10 @@ browser.runtime.onMessage.addListener(async (message) => {
         return await copyTextToClipboard(message.text);
 
     case "ai:startGenerate":
-        return startGenerateJob(message.kind, message.transcript, message.timeoutMs, message.transcriptMetadata || {});
+        if (!message.expectedSettings) {
+            return { ok: false, error: "Reload this YouTube tab to use the updated extension." };
+        }
+        return startGenerateJob(message.kind, message.transcript, message.timeoutMs, message.transcriptMetadata || {}, message.expectedSettings);
 
     case "ai:getGenerateJob":
         return getGenerateJob(message.jobId);

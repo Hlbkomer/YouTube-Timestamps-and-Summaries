@@ -4,7 +4,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const shared = require("../../YouTube Timestamps and Summaries Extension/Resources/shared-chapters.js");
+const chapterState = require("../../YouTube Timestamps and Summaries Extension/Resources/chapter-state.js");
 const fixture = require("../fixtures/shared-chapters-9mFfyMWGKiw.json");
+const contentSource = fs.readFileSync(path.resolve(__dirname, "../../YouTube Timestamps and Summaries Extension/Resources/content.js"), "utf8");
 const videoKey = fixture.videoId;
 const response = (document = fixture) => ({ ok: true, found: true, videoId: document.videoId, chapters: document.chapters });
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -81,28 +83,190 @@ test("invalid IDs are rejected before a request and old lookups cannot refill a 
 });
 
 // Exercise the production generation gate with simulated page state, not a copy of its logic.
-function requestHarness({ found = false, navigate = false, kind = "timestamps" } = {}) {
-    const source = fs.readFileSync(path.resolve(__dirname, "../../YouTube Timestamps and Summaries Extension/Resources/content.js"), "utf8");
-    const gate = source.slice(source.indexOf("async function requestGeneration(kind)"), source.indexOf("async function generate(kind)"));
+function requestHarness({ found = false, navigate = false, kind = "timestamps", preference = "preferShared", channel = "unavailable", delayLookup = false, connected = true, override = "", cachedGenerated = false } = {}) {
+    const gate = contentSource.slice(contentSource.indexOf("async function requestGeneration(kind)"), contentSource.indexOf("async function generate(kind)"));
+    const sourceSelection = contentSource.slice(contentSource.indexOf("function shouldGenerateChaptersInsteadOfNative("), contentSource.indexOf("function getYTCfg("));
+    const footer = contentSource.slice(contentSource.indexOf("function chapterSourceSwitch("), contentSource.indexOf("function renderResultCaption("));
+    const statusRefresh = contentSource.slice(contentSource.indexOf("async function performStatusRefresh("), contentSource.indexOf("const statusRefreshCoordinator ="));
     const calls = [];
-    const state = { isLoading: {}, timestampsText: "" };
+    const state = {
+        isLoading: {}, errors: {}, debug: {}, generationDurationsMs: {}, generationEngineLabels: {},
+        timestampsText: "", statusKnown: true, settings: { chapterPreference: preference },
+    };
     let currentVideoKey = videoKey;
-    const context = vm.createContext({ state, currentVideoKey, getVideoKey: () => currentVideoKey,
-        canStartGeneration: () => true, activeText: () => state.timestampsText, watchVideoKey: () => currentVideoKey,
-        prefetchSharedChapters: async () => { calls.push("lookup"); if (navigate) currentVideoKey = "other-video"; },
-        shouldWaitForNativeChapterDetection: () => false, applyNativeChaptersIfAvailable: () => false,
-        applySharedChaptersIfAvailable: () => { if (found) state.timestampsText = "00:00 Existing\n01:00 Chapters"; return found; },
+    let updatedPreference = preference;
+    let finishLookup;
+    const lookup = makeLookup(async () => {
+        calls.push("lookup");
+        if (navigate) currentVideoKey = "other-video";
+        if (delayLookup) return new Promise((resolve) => { finishLookup = resolve; });
+        return found ? response() : { ok: true, found: false };
+    });
+    const context = vm.createContext({ state, currentVideoKey, getVideoKey: () => currentVideoKey, document: { hidden: false },
+        canStartGeneration: () => connected, activeText: () => state.timestampsText, watchVideoKey: () => currentVideoKey,
+        canGenerateTimestamps: () => connected, cachedGenerationResult: () => cachedGenerated ? { text: "00:00 Generated" } : null,
+        generationResultCacheKey: () => "cache-key", clearPendingGeneration() {}, logDebug() {},
+        isTimestampTab: (tab) => tab === "timestamps",
+        transcriptOrchestrator: { status: () => "available" },
+        chapterState, normalizedChapterPreference: chapterState.normalizedChapterPreference, chapterSourceOverride: () => override,
+        nativeChapterDetectionStatus: () => channel,
+        nativeChaptersForVideo: () => channel === "available" ? [{ time: "00:00", label: "Channel intro" }] : [],
+        nativeChaptersText: (chapters) => chapters.map(({ time, label }) => `${time} ${label}`).join("\n"),
+        sharedChapterLookup: lookup, sharedChapterRequests: new Map(), scheduleNativePanelRefresh: () => {},
+        contentState: {
+            requestStatusWithRetry: async () => ({ response: { ok: true } }),
+            reduceStatusState: () => ({ applied: true, value: { settings: { chapterPreference: updatedPreference } } }),
+        },
+        sleep: async () => {}, STATUS_REQUEST_MAX_ATTEMPTS: 1, STATUS_REQUEST_RETRY_DELAY_MS: 0,
+        nativePanel: { syncTabs() {}, getMount: () => null }, prefetchTranscript() {},
+        resetTimestampResultForChapterSourceChange: () => {
+            state.timestampsSource = "";
+            state.timestampsText = "";
+            state.activeTab = "timestamps";
+            state.userSelectedTab = true;
+        },
         render: () => {}, restoreCachedGenerationText: () => false,
         generationRequestDeduplicator: { isActive: () => false, run: async (_, task) => task() },
         generate: async () => calls.push("generate"),
     });
-    vm.runInContext(gate + "\nthis.run = requestGeneration;", context);
-    return { calls, run: () => context.run(kind) };
+    const sourceIDs = contentSource.match(/^const DISPLAYED_CHAPTER_SOURCES = .*;$/m)[0];
+    vm.runInContext([sourceIDs, sourceSelection, gate, statusRefresh, footer, "this.run = requestGeneration;"].join("\n"), context);
+    return {
+        calls, state, run: () => context.run(kind),
+        finishLookup: () => finishLookup(found ? response() : { ok: true, found: false }),
+        setChannel: (status) => { channel = status; },
+        updatePreference: (value) => {
+            updatedPreference = value;
+            return context.performStatusRefresh();
+        },
+        discoverExisting: () => context.prefetchSharedChapters(videoKey),
+        footer: () => context.chapterSourceSwitch("timestamps"),
+        reportGenerationFailure: () => context.beginGeneratedChapterFallback(videoKey, "timestamps"),
+    };
 }
 
 test("found shared chapters prevent transcript and provider generation", async () => {
     const page = requestHarness({ found: true });
     await page.run();
+    assert.deepEqual(page.calls, ["lookup"]);
+});
+
+test("Shared-first waits for the lookup even when Channel chapters are ready", async () => {
+    const page = requestHarness({ found: true, channel: "available", delayLookup: true });
+    const pending = page.run();
+    await Promise.resolve();
+    assert.equal(page.state.timestampsText, "");
+    assert.deepEqual(page.calls, ["lookup"]);
+    page.finishLookup();
+    await pending;
+    assert.equal(page.state.timestampsSource, "sharedChapters");
+    assert.deepEqual(page.calls, ["lookup"]);
+});
+
+test("Shared-first uses Channel chapters on a miss and does not wait on Channel for a Shared hit", async () => {
+    const missed = requestHarness({ channel: "available" });
+    await missed.run();
+    assert.equal(missed.state.timestampsSource, "youtubeChapters");
+    assert.deepEqual(missed.calls, ["lookup"]);
+
+    const found = requestHarness({ found: true, channel: "pending" });
+    await found.run();
+    assert.equal(found.state.timestampsSource, "sharedChapters");
+});
+
+test("Channel-first prefers Channel chapters and reuses a Shared hit if Channel discovery finds nothing", async () => {
+    const channel = requestHarness({ preference: "preferChannel", found: true, channel: "available", delayLookup: true });
+    await channel.run();
+    assert.equal(channel.state.timestampsSource, "youtubeChapters");
+    assert.deepEqual(channel.calls, ["lookup"]);
+    assert.equal(channel.footer(), null);
+    channel.finishLookup();
+    await channel.discoverExisting();
+    assert.equal(channel.state.timestampsSource, "youtubeChapters");
+    assert.equal(channel.footer().label, "View shared chapters");
+
+    const shared = requestHarness({ preference: "preferChannel", found: true, channel: "pending" });
+    await shared.run();
+    assert.equal(shared.state.timestampsText, "");
+    shared.setChannel("unavailable");
+    await shared.run();
+    assert.equal(shared.state.timestampsSource, "sharedChapters");
+    assert.deepEqual(shared.calls, ["lookup"]);
+});
+
+test("the footer follows every Settings order and loops back to the first source", async () => {
+    const routes = [
+        ["preferShared", ["sharedChapters", "youtubeChapters", "generated"], ["native", "generated", "shared"]],
+        ["preferChannel", ["youtubeChapters", "sharedChapters", "generated"], ["shared", "generated", "native"]],
+        ["alwaysGenerate", ["generated", "sharedChapters", "youtubeChapters"], ["shared", "native", "generated"]],
+    ];
+    for (const [preference, visits, next] of routes) {
+        const page = requestHarness({ preference, found: true, channel: "available" });
+        page.state.timestampsText = "00:00 Current chapters";
+        await page.discoverExisting();
+        assert.deepEqual(visits.map((source) => {
+            page.state.timestampsSource = source;
+            return page.footer().source;
+        }), next);
+    }
+});
+
+test("the footer skips missing sources and offers cached generated chapters while disconnected", async () => {
+    const page = requestHarness({ cachedGenerated: true, connected: false });
+    page.state.timestampsText = "00:00 Current chapters";
+    page.state.timestampsSource = "sharedChapters";
+    assert.equal(page.footer().label, "View generated chapters");
+
+    const onlySource = requestHarness({ connected: false });
+    onlySource.state.timestampsSource = "sharedChapters";
+    assert.equal(onlySource.footer(), null);
+});
+
+test("Generated-first starts without waiting for Shared or Channel chapters", async () => {
+    const page = requestHarness({ preference: "alwaysGenerate", found: true, channel: "available" });
+    await page.run();
+    assert.deepEqual(page.calls, ["generate"]);
+});
+
+test("Generated-first uses Shared ahead of Channel when generation is unavailable", async () => {
+    const shared = requestHarness({ preference: "alwaysGenerate", connected: false, found: true, channel: "available" });
+    await shared.discoverExisting();
+    assert.equal(shared.state.timestampsSource, "sharedChapters");
+    assert.deepEqual(shared.calls, ["lookup"]);
+
+    const channel = requestHarness({ preference: "alwaysGenerate", connected: false, channel: "available" });
+    await channel.discoverExisting();
+    assert.equal(channel.state.timestampsSource, "youtubeChapters");
+    assert.deepEqual(channel.calls, ["lookup"]);
+});
+
+test("an automatic failure falls back while a per-video Generated choice stays explicit", async () => {
+    const automatic = requestHarness({ preference: "alwaysGenerate", found: true, channel: "available" });
+    await automatic.run();
+    automatic.reportGenerationFailure();
+    await automatic.discoverExisting();
+    assert.equal(automatic.state.timestampsSource, "sharedChapters");
+    assert.deepEqual(automatic.calls, ["generate", "lookup"]);
+
+    const explicit = requestHarness({ preference: "alwaysGenerate", override: "generated", found: true });
+    await explicit.run();
+    explicit.reportGenerationFailure();
+    await explicit.discoverExisting();
+    assert.deepEqual(explicit.calls, ["generate"]);
+    assert.equal(explicit.state.timestampsText, "");
+});
+
+test("switching the saved preference updates the automatic result without leaving Summary", async () => {
+    const page = requestHarness({ found: true, channel: "available" });
+    await page.run();
+    assert.equal(page.state.timestampsSource, "sharedChapters");
+    page.state.activeTab = "summary";
+    page.state.userSelectedTab = true;
+    await page.updatePreference("preferChannel");
+    assert.equal(page.state.timestampsSource, "youtubeChapters");
+    assert.equal(page.state.activeTab, "summary");
+    await page.updatePreference("preferShared");
+    assert.equal(page.state.timestampsSource, "sharedChapters");
     assert.deepEqual(page.calls, ["lookup"]);
 });
 

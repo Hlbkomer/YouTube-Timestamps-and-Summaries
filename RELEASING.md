@@ -2,7 +2,7 @@
 
 This project can be distributed outside the Mac App Store as a signed and notarized macOS app.
 
-The current release is **1.24 (build 10)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.24-readiness.md). App Store publication remains separate. During future candidate preparation, download labels and the site release variable stay on the published version until the matching package is ready.
+The current release is **1.25 (build 11)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.25-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
 
 The same sandboxed build is used for Developer ID and App Store distribution. Optional Grok access uses an explicit browser OAuth sign-in; it does not bundle or register a helper.
 
@@ -119,7 +119,7 @@ When notarization is enabled, a successful script exit guarantees that the ticke
 After a tested candidate is approved, committed, verified and its tag is pushed, publish it with the matching public title and prepared notes. When the candidate updates website version links, publish the matching package before pushing the main-branch website changes. For example:
 
 ```bash
-VERSION="1.24"
+VERSION="1.25"
 gh release create "v$VERSION" \
   build/release/artifacts/Timestamps-and-Summaries-for-YT.zip \
   --title "$VERSION" \
@@ -160,7 +160,8 @@ Before attaching a release build:
 - confirm the Safari toolbar popup contains only Settings
 - confirm YouTube creator chapters and automatic Key moments use the compact Chapters view and show YouTube attribution
 - on a video with native chapters and an available transcript, confirm Summary starts automatically even though provider timestamp generation is skipped
-- confirm the companion-app chapter preference chooses the default source, and the inline footer can generate/view cached chapters and switch back to YouTube chapters
+- confirm all three companion-app chapter settings set the default source and the Chapters footer cycles through available sources in the same order, including cached generated chapters
+- confirm chapter generation starts with an available transcript and unknown video duration, and rejects out-of-range timestamps when duration is known
 - confirm Chapters, Summary, and Transcript keep correct content, pressed state, and inactive color through repeated tab switching; Timeline stays hidden
 - from Chapters, press the native Close control without visiting Transcript first and confirm the panel stays closed; reopen with the video-description `Show transcript`, close again, and repeat the Close -> reopen -> Close cycle at least three times while confirming Chapters/Summary remain in the one integrated panel
 - while Chapters is visible, press the video-description `Show transcript` action and confirm it selects Transcript without scrolling to, stacking, or later revealing a second transcript-only panel
@@ -168,7 +169,7 @@ Before attaching a release build:
 - confirm direct watch-page loads, homepage/feed-to-watch navigation, watch-to-watch navigation, watch-to-home navigation, live videos, and Shorts behavior
 - confirm a destination video never displays the previous video's chapter rows, while outgoing tab chrome stays stable until navigation commits
 - after starting generated chapters following a video or chapter-source transition, switch repeatedly between Summary and Chapters; confirm `Chapters...` remains busy until that exact request finishes
-- during delayed native chapter discovery after watch-to-watch navigation, confirm the panel shows `Checking for YouTube chapters...` rather than the generic empty message and does not briefly duplicate the native Chapters chip
+- during delayed chapter discovery after watch-to-watch navigation, confirm the panel shows `Checking for existing chapters...` and avoids a duplicate native Chapters chip
 - confirm timestamps and summaries still come from the shared transcript-analysis pipeline documented in `ARCHITECTURE.md`
 - while Chapters and Summary wait on the same transcript, confirm each generation log shows `transcript: waiting for shared transcript fetch` no more than once; ordinary caption-discovery progress should still advance normally
 - confirm a page with neither a native `In this video` shell nor a usable transcript remains untouched with no error-only standalone sidebar; explicit generation inside an available native shell still reports an unavailable transcript clearly

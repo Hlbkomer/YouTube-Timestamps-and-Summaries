@@ -50,7 +50,12 @@ struct YouTube_Timestamps_and_SummariesTests {
         #expect(defaults.modelID == GenerationSettings.defaultModelID)
         #expect(defaults.summaryModelID == GenerationSettings.defaultModelID)
         #expect(defaults.summaryEngine == GenerationSettings.defaultSummaryEngine)
-        #expect(defaults.chapterPreference == GenerationSettings.preferNativeChapters)
+        #expect(defaults.chapterPreference == GenerationSettings.preferSharedChapters)
+        #expect(GenerationSettings.normalizedChapterPreference("preferNative") == GenerationSettings.preferSharedChapters)
+        #expect(GenerationSettings.normalizedChapterPreference(GenerationSettings.preferChannelChapters) == GenerationSettings.preferChannelChapters)
+        #expect(GenerationSettings.chapterPreferenceOptions.compactMap { $0["id"] } == [
+            GenerationSettings.preferSharedChapters, GenerationSettings.preferChannelChapters, GenerationSettings.alwaysGenerateChapters,
+        ])
 
         let appleSummary = GenerationSettings(
             providerID: GenerationSettings.grokProviderID,
@@ -582,6 +587,8 @@ struct YouTube_Timestamps_and_SummariesTests {
 
     @Test func publishedModelCatalogContainsUniqueUsableEntries() throws {
         let data = try Data(contentsOf: repositoryURL("docs/model-catalog.json"))
+        let catalog = try #require(ProviderModelCatalog.validated(data))
+        #expect(catalog.providers[GenerationSettings.geminiProviderID]?.models.count == 3)
         let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let providers = try #require(root["providers"] as? [String: Any])
 
@@ -617,6 +624,34 @@ struct YouTube_Timestamps_and_SummariesTests {
                 }
             }
         }
+    }
+
+    @Test func catalogRejectsUnsupportedSchemaAndIncompatibleModelParameters() throws {
+        let catalog = """
+        {"version":1,"providers":{"googleGemini":{"defaultModelID":"gemini-example",
+          "models":[{"id":"gemini-example","label":"Example","reasoningEffort":"low","maxOutputTokens":8192}]}}}
+        """
+        let parsed = try #require(ProviderModelCatalog.validated(Data(catalog.utf8)))
+        let gemini = try #require(parsed.providers[GenerationSettings.geminiProviderID])
+        #expect(gemini.models.first?.maxOutputTokens == 8192)
+        for invalid in [
+            catalog.replacingOccurrences(of: "\"version\":1", with: "\"version\":2"),
+            catalog.replacingOccurrences(of: "gemini-example", with: "gemini-example/other"),
+            catalog.replacingOccurrences(of: "\"low\"", with: "\"high\""),
+            catalog.replacingOccurrences(of: "8192", with: "0"),
+            catalog.replacingOccurrences(of: "\"label\":\"Example\"", with: "\"label\":\"Example\",\"enabled\":false"),
+        ] {
+            #expect(ProviderModelCatalog.validated(Data(invalid.utf8)) == nil)
+        }
+    }
+
+    @Test func savedLocalSummaryStaysLocalWithCloudAvailable() {
+        let settings = GenerationSettings(
+            providerID: GenerationSettings.geminiProviderID,
+            modelID: GenerationSettings.geminiHydrogenModelID,
+            summaryEngine: "appleIntelligence"
+        )
+        #expect(settings.effectiveSummaryModelID(appleAvailable: false, providerConnected: true) == GenerationSettings.appleIntelligenceModelID)
     }
 
     @Test func xAITokenResponseUsesRefreshFallbackAndExplicitExpiry() throws {

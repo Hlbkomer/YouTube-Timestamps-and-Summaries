@@ -1,6 +1,6 @@
 # Gemini integration
 
-Implementation status: November 29, 2026. This guide describes version 1.24/build 10. See [the workflow](generation-workflow.md) for chapter source selection, transcript retrieval, the exact shared prompt, parsing and caching.
+This guide describes version 1.25/build 11. See [the workflow](generation-workflow.md) for chapter source selection, transcript retrieval, the shared prompt, parsing and caching.
 
 ## Connection and billing
 
@@ -11,7 +11,7 @@ Gemini uses the official Developer API with the user's Google AI Studio API key.
 3. Enter it and choose **Connect Gemini**.
 4. Select Gemini and the desired Chapters/Summary models.
 
-Connection validation checks model metadata without a generation call. It confirms key/model access, not available inference quota or credit. Once connected, the key input is disabled. **Remove API Key** must delete the saved key before a replacement can be entered. The saved key never returns to app state or page scripts.
+Connection validation lists models and accepts a key that can see at least one Gemini text model supported by the app. Inference quota and credit are checked when a generation request runs. Once connected, the key input is disabled. **Remove API Key** must delete the saved key before a replacement can be entered. The saved key never returns to app state or page scripts.
 
 ## Models and request limits
 
@@ -29,7 +29,7 @@ Flash's returned `modelVersion` identifies the version used in result notes and 
 
 `Shared/GeminiGenerationService.swift` calls `Shared/ProviderChapterPrompt.swift` for exactly the same chapter system instruction and prompt used by ChatGPT and Grok. The previous Gemini-only rules are removed. The prompt requests chronological plain timestamp/title lines grounded in the timestamped transcript, without a target count or minimum spacing. Summary uses `Shared/ProviderSummaryPrompt.swift` and the existing selected-provider transcript preparation.
 
-All cloud providers use `Shared/ProviderTimestampText.swift`. It preserves model time values and checks valid clocks, nonempty titles and the actual video duration. Common formatting can be normalized to plain chapter rows. There is no transcript-cue matching, timestamp snapping, count/title-length ceiling, sorting or duplicate removal. An invalid row fails the result and shows the original returned line; no successful partial chapter list is saved. Missing video duration stops before a generation call and asks for retry.
+All cloud providers use `Shared/ProviderTimestampText.swift`. It preserves model time values and checks valid clocks and nonempty titles. Generation proceeds with an unknown duration, and the parser checks the end of the video when the duration is available. Common formatting can be normalized to plain chapter rows. There is no transcript-cue matching, timestamp snapping, count/title-length ceiling, sorting or duplicate removal. An invalid row fails the result and shows the original returned line. The parser accepts complete chapter lists only.
 
 Generation uses one `models.generateContent` request per result. Requests include a system instruction, transcript prompt, explicit LOW thinking and `includeThoughts: false`. Candidate count and sampling parameters are omitted. There is no video upload, search tool, conversation history, automatic paid retry or fallback to another model/provider. Only a completed `STOP` candidate with visible text succeeds; blocked, empty or truncated responses fail. Summary does not pass through the chapter parser.
 
@@ -37,13 +37,13 @@ Generation uses one `models.generateContent` request per result. Requests includ
 
 `Shared/GeminiAPIClient.swift` stores the key in a separate shared data-protection Keychain service. Requests authenticate with the `x-goog-api-key` header, never a URL parameter. Native ephemeral sessions refuse redirects. The extension needs no additional Google Safari host permission and uses no helper or developer-operated server.
 
-Connection validation uses the current Hydrogen model metadata endpoint. Generation uses `POST https://generativelanguage.googleapis.com/v1beta/models/{selected-model}:generateContent`. Quota, billing, network and provider errors preserve the saved key and use fixed credential-safe messages.
+Connection validation uses `GET /v1beta/models`. Generation uses `POST https://generativelanguage.googleapis.com/v1beta/models/{selected-model}:generateContent` with the verified output limit from the shared catalog or built-in model settings. Quota, billing, network and provider errors preserve the saved key and use fixed credential-safe messages.
 
 Diagnostics retain elapsed time, selected/returned model, available token usage, response length and accepted chapter count. Thinking tokens are included in output totals. Invalid chapter errors expose the offending returned text so a model-output problem is visible; a response without any chapter pairs is shown as an error. This is separate from credential-safe API/network error handling. Non-streaming generation reports no time-to-first-output metric. The app does not claim to override Google's logging or retention practices.
 
 ## Validation and history
 
-The latest complete candidate run passed 135 JavaScript checks and 57 signed Debug native cases, followed by a normal Debug rebuild and strict signature verification. Mocked Gemini checks cover every current model's request shape, the shared chapter prompt, output/version labels, visible parsing errors, duration preflight and credential preservation. No live generation was enabled in that run. See [the release checklist](release-1.24-readiness.md) for exact logs and pending user tests.
+Mocked Gemini checks cover model discovery during key setup, each built-in model's request shape, the shared chapter prompt, unknown duration, output/version labels, visible parsing errors and credential preservation. Results are in the [1.25 release record](release-1.25-readiness.md).
 
 Earlier model choices, smoke tests, pricing snapshots and superseded validators are preserved in [the Gemini history](history/gemini-integration-history.md). They do not describe current defaults or parsing.
 

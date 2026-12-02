@@ -2,12 +2,18 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const {
     createTranscriptOrchestrator,
     isTranscriptOpenControlLabel,
     transcriptOpenControl,
 } = require("../../YouTube Timestamps and Summaries Extension/Resources/transcript-orchestrator.js");
+
+const contentSource = fs.readFileSync(path.resolve(
+    __dirname,
+    "../../YouTube Timestamps and Summaries Extension/Resources/content.js",
+), "utf8");
 
 test("transcript controls require explicit transcript semantics", () => {
     assert.equal(isTranscriptOpenControlLabel("Show transcript"), true);
@@ -49,10 +55,6 @@ test("transcript discovery requires a real transcript control", () => {
 });
 
 test("fresh player caption URLs are tried before page-embedded caption URLs", () => {
-    const contentSource = fs.readFileSync(path.resolve(
-        __dirname,
-        "../../YouTube Timestamps and Summaries Extension/Resources/content.js",
-    ), "utf8");
     const resolverSource = contentSource.match(
         /async function resolveTranscript\([\s\S]+?\n}\n\nfunction needsTranscriptForTimestamps/,
     )?.[0] || "";
@@ -82,6 +84,92 @@ function deferred() {
     });
     return { promise, reject, resolve };
 }
+
+function transcriptResolver(pageTracks, fetchResponse) {
+    const requestPaths = [];
+    const controllers = new Map();
+    const stalled = deferred();
+    const context = vm.createContext({
+        URL,
+        AbortSignal: { timeout(milliseconds) {
+            assert.equal(milliseconds, 5000);
+            const controller = new AbortController();
+            controllers.set(controller.signal, controller);
+            return controller.signal;
+        } },
+        fetch: async (url, options) => {
+            const pathname = new URL(url).pathname;
+            requestPaths.push(pathname);
+            assert.equal(options.credentials, "include");
+            assert.ok(controllers.has(options.signal));
+            return fetchResponse(pathname, () => new Promise((_, reject) => {
+                options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+                stalled.resolve(options.signal);
+            }));
+        },
+        getYTCfg: () => ({ INNERTUBE_API_KEY: "test-key" }),
+        getPageCaptionTracks: () => pageTracks,
+        innertubePlayerTrackCache: new Map(),
+        timedTextTrackCache: new Map(),
+        captionTracksFromPlayerResponse: (response) => response.tracks,
+        uniqueCaptionTracks: (tracks) => tracks,
+        rankCaptionTracks: (tracks) => tracks,
+        trackLabel: (track) => track.languageCode,
+        trackLanguageLabel: () => "English",
+        parseTranscriptBody: (body) => JSON.parse(body),
+        describeTranscriptBody: (body) => body,
+        formatTranscriptTime: () => "00:00",
+        sleep: () => assert.fail("A timed-out request should advance directly to the next source"),
+        logTranscriptDebug() {},
+        rememberTranscript() {},
+    });
+    const block = (start, end) => contentSource.slice(contentSource.indexOf(start), contentSource.indexOf(end));
+    vm.runInContext([
+        block("const TRANSCRIPT_TRACK_WAIT_ATTEMPTS =", "const NAVIGATION_URL_CHECK_INTERVAL_MS ="),
+        block("function fetchCaptionResponse(", "function trackLabel("),
+        block("function transcriptURLCandidates(", "function uniqueElements("),
+        block("async function tryTranscriptTracks(", "function needsTranscriptForTimestamps("),
+    ].join("\n"), context);
+    return {
+        resolve: () => context.resolveTranscript("test-video", "timestamps"),
+        expireStalledRequest: async () => {
+            const signal = await stalled.promise;
+            controllers.get(signal).abort(new DOMException("The operation timed out.", "TimeoutError"));
+        },
+        requestPaths,
+    };
+}
+
+const freshTrack = { baseUrl: "https://www.youtube.com/captions/fresh", languageCode: "en" };
+const pageTrack = { baseUrl: "https://www.youtube.com/captions/page", languageCode: "en" };
+
+test("a stalled timed-text lookup advances to player captions without retrying the same lookup", async () => {
+    const resolver = transcriptResolver([], (pathname, stall) => {
+        if (pathname === "/api/timedtext") return stall();
+        if (pathname === "/youtubei/v1/player") return Response.json({ tracks: [freshTrack] });
+        assert.equal(pathname, "/captions/fresh");
+        return Response.json([{ startSeconds: 0, text: "Player captions" }]);
+    });
+
+    const transcript = resolver.resolve();
+    await resolver.expireStalledRequest();
+    assert.equal((await transcript).text, "[00:00] Player captions");
+    assert.deepEqual(resolver.requestPaths, ["/api/timedtext", "/youtubei/v1/player", "/captions/fresh"]);
+});
+
+test("a stall while reading caption text advances to page-embedded captions", async () => {
+    const resolver = transcriptResolver([pageTrack], (pathname, stall) => {
+        if (pathname === "/youtubei/v1/player") return Response.json({ tracks: [freshTrack] });
+        if (pathname === "/captions/fresh") return { ok: true, text: stall };
+        assert.equal(pathname, "/captions/page");
+        return Response.json([{ startSeconds: 0, text: "Page captions" }]);
+    });
+
+    const transcript = resolver.resolve();
+    await resolver.expireStalledRequest();
+    assert.equal((await transcript).text, "[00:00] Page captions");
+    assert.deepEqual(resolver.requestPaths, ["/youtubei/v1/player", "/captions/fresh", "/captions/page"]);
+});
 
 test("completed transcripts bypass discovery and report a cache hit", async () => {
     const transcript = { text: "hello", lineCount: 1 };

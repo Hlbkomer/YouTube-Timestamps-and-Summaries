@@ -73,10 +73,14 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return result.payload
 
         case "getStatus":
+            Task { await RemoteModelCatalogService.shared.refresh() }
             return await statusPayload(refreshProviders: true)
 
         case "getGenerationSettings":
             return await statusPayload(refreshProviders: false)
+
+        case "getChapterPreference":
+            return ["ok": true, "chapterPreference": GenerationSettings.load().chapterPreference]
 
         case "openContainerApp":
             return await openContainerApp(from: context)
@@ -276,17 +280,9 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         case GenerationSettings.geminiProviderID: selectedProviderConnected = (geminiStatus["connected"] as? Bool) == true
         default: selectedProviderConnected = codexConnected
         }
-        let effectiveSummaryModelID: String
-        if !selectedProviderConnected, appleConfigured {
-            effectiveSummaryModelID = GenerationSettings.appleIntelligenceModelID
-        } else if
-            GenerationSettings.isAppleIntelligenceSummaryModelID(settings.summaryModelID),
-            !appleConfigured
-        {
-            effectiveSummaryModelID = settings.modelID
-        } else {
-            effectiveSummaryModelID = settings.summaryModelID
-        }
+        let effectiveSummaryModelID = settings.effectiveSummaryModelID(
+            appleAvailable: appleConfigured, providerConnected: selectedProviderConnected
+        )
         let summaryUsesApple = GenerationSettings
             .isAppleIntelligenceSummaryModelID(effectiveSummaryModelID)
         let summaryAvailable = summaryUsesApple ? appleConfigured : selectedProviderConnected

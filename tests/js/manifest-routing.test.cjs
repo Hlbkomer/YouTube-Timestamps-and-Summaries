@@ -118,7 +118,7 @@ test("watch-page integration survives YouTube SPA video switches", () => {
     assert.match(contentSource, /if \(!watchToWatchNavigation\) \{\s*await ensurePanel\(\);\s*\}/);
     assert.doesNotMatch(
         contentSource,
-        /function getPanelMount\(\) \{[\s\S]{0,350}shouldWaitForNativeChapterDetection\(\)/,
+        /function getPanelMount\(\) \{[\s\S]{0,350}shouldWaitForChapterDiscovery\(\)/,
     );
     assert.doesNotMatch(contentSource, /if \(!nextURL \|\| !isWatchURL\(nextURL\)\)/);
     assert.doesNotMatch(contentSource, /lastObservedURL = new URL\(nextURL/);

@@ -59,11 +59,12 @@ struct ProviderTimestampTextTests {
         #expect(try ProviderTimestampText.parsed("00:00 2026. A year in review", durationSeconds: 300) == "00:00 2026. A year in review")
     }
 
-    @Test func unavailableDurationCannotProduceAcceptedChapters() {
+    @Test func unavailableDurationStillAllowsValidChapters() throws {
         for duration in [0, -1, Double.infinity, Double.nan] {
-            #expect(throws: ProviderTimestampError.self) { try ProviderTimestampText.parsed("00:00 Intro", durationSeconds: duration) }
-            #expect(throws: ProviderTimestampError.self) { try ProviderTimestampText.requireDuration(duration) }
+            let output = "00:00 Intro\n10:01 Closing"
+            #expect(try ProviderTimestampText.parsed(output, durationSeconds: duration) == output)
+            #expect(throws: ProviderTimestampError.self) { try ProviderTimestampText.parsed("02:99 Invalid seconds", durationSeconds: duration) }
+            #expect(throws: ProviderTimestampError.self) { try ProviderTimestampText.parsed("02:30", durationSeconds: duration) }
         }
-        #expect(throws: Never.self) { try ProviderTimestampText.requireDuration(180) }
     }
 }

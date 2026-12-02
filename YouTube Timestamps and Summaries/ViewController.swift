@@ -23,7 +23,6 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     private let geminiAPIClient = GeminiAPIClient()
     private var geminiConnecting = false
     private var geminiConnectionError: String?
-    private let remoteModelCatalogService = RemoteModelCatalogService()
     private var hasSizedWindow = false
     private var statusMessage: String?
     private var codexLoginSession: CodexDeviceLoginSession?
@@ -132,12 +131,17 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func saveGenerationSettings(_ body: [String: Any]) {
+        let current = GenerationSettings.load()
+        let providerID = body["providerID"] as? String ?? current.providerID
+        let providerChanged = providerID != current.providerID
+        let previousSummaryModel = providerChanged && current.summaryEngine == "selectedModel"
+            ? nil : current.summaryModelID
         let settings = GenerationSettings(
-            providerID: body["providerID"] as? String ?? GenerationSettings.defaultProviderID,
-            modelID: body["modelID"] as? String ?? GenerationSettings.defaultModelID,
-            summaryEngine: body["summaryEngine"] as? String ?? GenerationSettings.defaultSummaryEngine,
-            summaryModelID: body["summaryModelID"] as? String,
-            chapterPreference: body["chapterPreference"] as? String ?? GenerationSettings.defaultChapterPreference
+            providerID: providerID,
+            modelID: body["modelID"] as? String ?? (providerChanged ? "" : current.modelID),
+            summaryEngine: body["summaryEngine"] as? String ?? current.summaryEngine,
+            summaryModelID: body["summaryModelID"] as? String ?? previousSummaryModel,
+            chapterPreference: body["chapterPreference"] as? String ?? current.chapterPreference
         )
         settings.save()
         Task { @MainActor in
@@ -515,7 +519,7 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
 
     private func buildState(message: String?) async -> [String: Any] {
         let appleIntelligenceState = appleIntelligenceState()
-        let settings = GenerationSettings.load()
+        async let catalogRefresh: Void = RemoteModelCatalogService.shared.refresh()
         async let extensionEnabledResult = fetchExtensionEnabled()
         async let codexStatusResult = codexAuthService.statusPayload(refresh: true)
         async let grokStatusResult = xaiAuthService.statusPayload(refresh: true)
@@ -524,6 +528,8 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             codexStatusResult,
             grokStatusResult
         )
+        await catalogRefresh
+        let settings = GenerationSettings.load()
         let codexConnected = (codexStatus["connected"] as? Bool) == true
         let grokConnected = (grokStatus["connected"] as? Bool) == true
         var geminiStatus = geminiAPIClient.statusPayload()
@@ -561,7 +567,8 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             "summaryOptions": summaryOptions(
                 providerModels: modelOptions,
                 appleIntelligenceAvailable: appleIntelligenceState.available,
-                selectedProviderConnected: selectedProviderConnected
+                selectedProviderConnected: selectedProviderConnected,
+                selectedSummaryModelID: effectiveSettings.summaryModelID
             ),
             "extensionEnabled": extensionEnabled as Any,
             "usesSettingsLabel": ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 13,
@@ -574,38 +581,15 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
         appleIntelligenceAvailable: Bool,
         selectedProviderConnected: Bool
     ) -> GenerationSettings {
-        let summaryUsesApple = GenerationSettings
-            .isAppleIntelligenceSummaryModelID(settings.summaryModelID)
-
-        if !selectedProviderConnected, appleIntelligenceAvailable {
-            return GenerationSettings(
-                providerID: settings.providerID,
-                modelID: settings.modelID,
-                summaryEngine: "appleIntelligence",
-                summaryModelID: GenerationSettings.appleIntelligenceModelID,
-                chapterPreference: settings.chapterPreference
-            )
-        }
-
-        guard summaryUsesApple else {
-            return settings
-        }
-
-        if appleIntelligenceAvailable {
-            return GenerationSettings(
-                providerID: settings.providerID,
-                modelID: settings.modelID,
-                summaryEngine: "appleIntelligence",
-                summaryModelID: GenerationSettings.appleIntelligenceModelID,
-                chapterPreference: settings.chapterPreference
-            )
-        }
-
+        let summaryModelID = settings.effectiveSummaryModelID(
+            appleAvailable: appleIntelligenceAvailable, providerConnected: selectedProviderConnected
+        )
+        guard summaryModelID != settings.summaryModelID else { return settings }
         return GenerationSettings(
             providerID: settings.providerID,
             modelID: settings.modelID,
-            summaryEngine: "selectedModel",
-            summaryModelID: settings.modelID,
+            summaryEngine: settings.summaryEngine,
+            summaryModelID: summaryModelID,
             chapterPreference: settings.chapterPreference
         )
     }
@@ -613,15 +597,18 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     private func summaryOptions(
         providerModels: [[String: String]],
         appleIntelligenceAvailable: Bool,
-        selectedProviderConnected: Bool
+        selectedProviderConnected: Bool,
+        selectedSummaryModelID: String
     ) -> [[String: String]] {
         let appleModels = GenerationSettings.appleIntelligenceSummaryModelOptions
+        let showApple = appleIntelligenceAvailable
+            || GenerationSettings.isAppleIntelligenceSummaryModelID(selectedSummaryModelID)
 
         if !selectedProviderConnected {
-            return appleIntelligenceAvailable ? appleModels : []
+            return showApple ? appleModels : []
         }
 
-        guard appleIntelligenceAvailable else { return providerModels }
+        guard showApple else { return providerModels }
         return GenerationSettings.orderedSummaryModelOptions(
             providerModels: providerModels,
             appleModels: appleModels
@@ -635,21 +622,13 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
     ) async -> [[String: String]] {
         var options = GenerationSettings.modelOptions(for: providerID)
 
-        if providerID == GenerationSettings.chatGPTProviderID {
-            if let remoteCatalog = await remoteModelCatalogService.modelCatalog(for: providerID) {
-                options = mergedModelOptions(
-                    primary: remoteCatalog.modelOptions,
-                    fallback: options.filter { option in
-                        guard let id = option["id"] else { return false }
-                        return !remoteCatalog.excludes(id)
-                    }
-                )
-            }
-        } else if providerID == GenerationSettings.grokProviderID, selectedProviderConnected {
+        if providerID == GenerationSettings.grokProviderID, selectedProviderConnected {
+            let catalog = ProviderModelCatalog.cached(for: providerID)
             do {
                 let remoteOptions = try await xaiAuthService.modelOptions().filter { option in
                     guard let id = option["id"]?.lowercased() else { return false }
                     return id == GenerationSettings.grokProviderModelID(for: id)
+                        && catalog?.hides(id) != true
                 }
                 if !remoteOptions.isEmpty {
                     options = mergedModelOptions(primary: remoteOptions, fallback: options)

@@ -1,6 +1,6 @@
 # Development
 
-See the [documentation index](README.md) and [current candidate checklist](release-1.24-readiness.md). Version 1.24/build 10 is the GitHub release. Use signed Debug for routine development.
+See the [documentation index](README.md) and [1.25 release record](release-1.25-readiness.md). Use signed Debug for routine development.
 
 ## Build and run
 
@@ -43,7 +43,8 @@ During video navigation, the content script preserves the outgoing panel until t
 - [Shared chapter library and bot publishing](shared-chapters.md)
 - [Grok OAuth, callback recovery and generation](grok-integration.md)
 - [Apple Intelligence summaries by macOS version](macos27-summary.md)
-- [Release 1.24 candidate checklist](release-1.24-readiness.md)
+- [Release 1.25 validation record](release-1.25-readiness.md)
+- [Published 1.24 validation record](release-1.24-readiness.md)
 - [Published 1.23 validation record](release-1.23-readiness.md)
 - [Signing, notarization and distribution](../RELEASING.md)
 

@@ -54,6 +54,8 @@ final class GrokGenerationService {
 
     private struct TextResponse {
         let text: String
+        let model: String?
+        let reasoningEffort: String?
         let timeToFirstOutputMs: Int?
         let metrics: XAIResponseMetrics
     }
@@ -75,7 +77,6 @@ final class GrokGenerationService {
             model: model,
             languageCode: languageCode,
             languageLabel: languageLabel,
-            durationSeconds: durationSeconds,
             instructions: ProviderChapterPrompt.instructions,
             prompt: { transcript, languageContext in
                 ProviderChapterPrompt.prompt(
@@ -131,7 +132,6 @@ final class GrokGenerationService {
         model: String,
         languageCode: String,
         languageLabel: String,
-        durationSeconds: Double = 0,
         instructions: String,
         prompt: (String, LanguageContext) -> String,
         normalize: (String, String) throws -> String,
@@ -153,7 +153,6 @@ final class GrokGenerationService {
                 throw GrokGenerationError.unsupportedModel
             }
 
-            if kind == "grokTimestamps" { try ProviderTimestampText.requireDuration(durationSeconds) }
             let providerModel = GenerationSettings.grokProviderModelID(for: safeModel)
             let accessToken = try await authService.accessToken()
             logger.log("Starting Grok generation. kind=\(kind, privacy: .public) model=\(safeModel, privacy: .public) providerModel=\(providerModel, privacy: .public) transcriptLength=\(transcriptText.count, privacy: .public)")
@@ -186,7 +185,8 @@ final class GrokGenerationService {
                 model: safeModel,
                 languageContext: languageContext,
                 startedAt: startedAt,
-                message: message
+                message: message,
+                invalidChapters: error is ProviderTimestampError
             )
         }
     }
@@ -240,6 +240,7 @@ final class GrokGenerationService {
         var errorBody = ""
         var firstOutputAt: Date?
         var responseMetrics = XAIResponseMetrics()
+        var reportedModel: String?
         var receivedTerminalEvent = false
 
         for try await line in bytes.lines {
@@ -288,6 +289,7 @@ final class GrokGenerationService {
                     firstOutputAt = Date()
                 }
                 fallbackOutput += responseText
+                reportedModel = response["model"] as? String
                 responseMetrics = XAIResponseMetrics.parse(response)
             } else if eventType == "response.failed" || eventType == "response.incomplete" {
                 throw GrokGenerationError.requestFailed(errorMessage(from: event) ?? "Grok failed to generate a response.")
@@ -307,20 +309,15 @@ final class GrokGenerationService {
             )
         }
 
-        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty {
-            return TextResponse(
-                text: text,
-                timeToFirstOutputMs: firstOutputAt.map { Int($0.timeIntervalSince(requestStartedAt) * 1_000) },
-                metrics: responseMetrics
-            )
-        }
-        let fallback = fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fallback.isEmpty else {
+        let streamed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = streamed.isEmpty ? fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines) : streamed
+        guard !text.isEmpty else {
             throw GrokGenerationError.invalidResponse(emptyResponseMessage)
         }
         return TextResponse(
-            text: fallback,
+            text: text,
+            model: reportedModel,
+            reasoningEffort: reasoning?["effort"],
             timeToFirstOutputMs: firstOutputAt.map { Int($0.timeIntervalSince(requestStartedAt) * 1_000) },
             metrics: responseMetrics
         )
@@ -360,14 +357,14 @@ final class GrokGenerationService {
             "kind": kind,
             "provider": Self.providerID,
             "model": model,
-            "providerModel": GenerationSettings.grokProviderModelID(for: model),
+            "providerModel": response.model ?? GenerationSettings.grokProviderModelID(for: model),
             "inputMode": "transcript",
             "languageCode": languageContext.code,
             "languageLabel": languageContext.label,
             "durationMs": Int(Date().timeIntervalSince(startedAt) * 1_000),
             "textLength": text.count,
         ]
-        if let reasoningEffort = GenerationSettings.grokReasoningEffort(for: model) {
+        if let reasoningEffort = response.reasoningEffort {
             debug["reasoningEffort"] = reasoningEffort
         }
         if let timeToFirstOutputMs = response.timeToFirstOutputMs {
@@ -389,7 +386,8 @@ final class GrokGenerationService {
         model: String,
         languageContext: LanguageContext,
         startedAt: Date,
-        message: String
+        message: String,
+        invalidChapters: Bool
     ) -> [String: Any] {
         var debug: [String: Any] = [
             "layer": "native",
@@ -401,6 +399,7 @@ final class GrokGenerationService {
             "languageLabel": languageContext.label,
             "durationMs": Int(Date().timeIntervalSince(startedAt) * 1_000),
             "detail": message,
+            "invalidChapters": invalidChapters,
         ]
         if let reasoningEffort = GenerationSettings.grokReasoningEffort(for: model) {
             debug["reasoningEffort"] = reasoningEffort

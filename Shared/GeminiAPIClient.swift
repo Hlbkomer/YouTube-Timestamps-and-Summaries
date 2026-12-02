@@ -71,20 +71,26 @@ final class GeminiAPIClient {
             throw GeminiAPIError.requestFailed("Remove the saved Gemini API key before adding a new one.")
         }
         let key = try Self.normalizedKey(apiKey)
-        // Check authentication and model access without a billed generation.
-        let request = try Self.modelRequest(apiKey: key)
-        let json = try await send(request)
-        // Model metadata must confirm Gemini text-generation support.
-        guard let name = json["name"] as? String, name.hasPrefix("models/gemini-"),
-              let methods = json["supportedGenerationMethods"] as? [String],
-              methods.contains("generateContent") else {
-            let label = GenerationSettings.modelLabel(
-                for: GenerationSettings.defaultGeminiModelID,
-                providerID: GenerationSettings.geminiProviderID
-            )
-            throw GeminiAPIError.requestFailed("Google did not confirm access to \(label) text generation.")
-        }
-        try credentials.set(key, for: keyAccount)
+        // Check compatible model access through metadata before saving the key.
+        let compatibleIDs = GenerationSettings.supportedModelIDs(for: GenerationSettings.geminiProviderID)
+        var pageToken: String?
+        var seenPageTokens = Set<String>()
+        repeat {
+            let json = try await send(Self.modelListRequest(apiKey: key, pageToken: pageToken))
+            let models = json["models"] as? [[String: Any]] ?? []
+            if models.contains(where: { model in
+                guard let name = model["name"] as? String, name.hasPrefix("models/"),
+                      let methods = model["supportedGenerationMethods"] as? [String]
+                else { return false }
+                return methods.contains("generateContent") && compatibleIDs.contains(String(name.dropFirst(7)))
+            }) {
+                try credentials.set(key, for: keyAccount)
+                return
+            }
+            pageToken = json["nextPageToken"] as? String
+        } while pageToken.map({ !$0.isEmpty && seenPageTokens.insert($0).inserted }) == true
+
+        throw GeminiAPIError.requestFailed("Google did not confirm access to a compatible Gemini text model.")
     }
 
     func disconnect() throws {
@@ -109,8 +115,12 @@ final class GeminiAPIClient {
         return key
     }
 
-    static func modelRequest(apiKey: String) throws -> URLRequest {
-        try request(apiKey: apiKey, model: GenerationSettings.defaultGeminiModelID, operation: "")
+    private static func modelListRequest(apiKey: String, pageToken: String?) throws -> URLRequest {
+        var components = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models")!
+        if let pageToken {
+            components.queryItems = [URLQueryItem(name: "pageToken", value: pageToken)]
+        }
+        return try authenticatedRequest(url: components.url!, apiKey: apiKey)
     }
 
     static func generationRequest(
@@ -120,13 +130,7 @@ final class GeminiAPIClient {
         request.httpMethod = "POST"
         request.timeoutInterval = 10 * 60
         // These ceilings include thinking as well as reader-facing text.
-        let maxOutputTokens: Int
-        switch model {
-        case GenerationSettings.geminiHydrogenModelID, GenerationSettings.geminiNeonModelID:
-            maxOutputTokens = 65_536
-        default:
-            maxOutputTokens = 16_384
-        }
+        let maxOutputTokens = GenerationSettings.geminiOutputTokenLimit(for: model)
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "systemInstruction": ["parts": [["text": instructions]]],
             "contents": [["role": "user", "parts": [["text": prompt]]]],
@@ -145,8 +149,12 @@ final class GeminiAPIClient {
         guard GenerationSettings.supportedModelIDs(for: GenerationSettings.geminiProviderID).contains(model) else {
             throw GeminiAPIError.unsupportedModel
         }
-        let key = try normalizedKey(apiKey)
         let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model)\(operation)")!
+        return try authenticatedRequest(url: url, apiKey: apiKey)
+    }
+
+    private static func authenticatedRequest(url: URL, apiKey: String) throws -> URLRequest {
+        let key = try normalizedKey(apiKey)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

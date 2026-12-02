@@ -121,7 +121,7 @@ function render(state) {
         settings: {
             providerID: "openaiCodex",
             modelID: "gpt-6.2-sol",
-            chapterPreference: "preferNative",
+            chapterPreference: "preferShared",
             summaryModelID: "appleIntelligence",
         },
         ...state,
@@ -154,7 +154,7 @@ test("Apple Intelligence uses one Summary model choice", () => {
         settings: {
             providerID: "openaiCodex",
             modelID: "gpt-6.2-sol",
-            chapterPreference: "preferNative",
+            chapterPreference: "preferShared",
             summaryModelID: "appleIntelligence",
         },
     });
@@ -184,7 +184,7 @@ test("ChatGPT models retain cost order and independent Chapters and Summary sele
             providerID: "openaiCodex",
             modelID: "gpt-6.2-sol",
             summaryModelID: "gpt-6.1-terra",
-            chapterPreference: "preferNative",
+            chapterPreference: "preferShared",
         },
     });
     assert.equal(elements.get("model-select").value, "gpt-6.2-sol");
@@ -200,11 +200,10 @@ test("ChatGPT model reasoning policy reaches the common Chapters/Summary request
     assert.doesNotMatch(codexGenerationSource, /"(?:temperature|top_p|top_logprobs|prompt_cache_retention)"/);
 });
 
-test("all cloud providers share the chapter prompt, parser and duration checks", () => {
+test("all cloud providers share the chapter prompt and pass duration to the parser", () => {
     const gemini = fs.readFileSync(path.join(root, "Shared/GeminiGenerationService.swift"), "utf8");
     for (const source of [gemini, codexGenerationSource, grokGenerationSource]) {
         assert.match(source, /ProviderTimestampText\.parsed\([^\n]+durationSeconds: durationSeconds\)/);
-        assert.match(source, /ProviderTimestampText\.requireDuration\(durationSeconds\)/);
         assert.match(source, /instructions: ProviderChapterPrompt\.instructions/);
         assert.match(source, /ProviderChapterPrompt\.prompt\(/);
         assert.doesNotMatch(source, /Create chronological YouTube chapter timestamps/);
@@ -308,7 +307,7 @@ test("model option labels are rendered as text rather than executable markup", (
         settings: {
             providerID: "openaiCodex",
             modelID: "gpt-safe",
-            chapterPreference: "preferNative",
+            chapterPreference: "preferShared",
             summaryModelID: "appleIntelligence",
         },
     });
@@ -329,12 +328,24 @@ test("missing ChatGPT model selection falls back to GPT-6 Luna", () => {
         ],
         settings: {
             providerID: "openaiCodex",
-            chapterPreference: "preferNative",
+            chapterPreference: "preferShared",
             summaryModelID: "appleIntelligence",
         },
     });
 
     assert.equal(elements.get("model-select").value, "gpt-6-luna");
+});
+
+test("changing the chapter preference does not save a temporary Summary selection", () => {
+    const elements = render({ settings: { providerID: "googleGemini", summaryModelID: "appleIntelligence" } });
+    const preference = elements.get("chapter-preference-select");
+    preference.value = "alwaysGenerate";
+    preference.listeners.change();
+    const posted = elements.postedMessages.at(-1);
+    assert.equal(posted.action, "saveGenerationSettings");
+    assert.equal(posted.chapterPreference, "alwaysGenerate");
+    assert.equal(posted.summaryModelID, undefined);
+    assert.equal(posted.providerID, undefined);
 });
 
 

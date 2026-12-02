@@ -1,20 +1,20 @@
-# App Store preparation: 1.24 (build 10)
+# App Store preparation: 1.25 (build 11)
 
-Updated November 29, 2026. GitHub release 1.24 is handled separately from these local App Store drafts. App Store upload and submission remain deferred. Use [APP_STORE_CONNECT_COPY.md](APP_STORE_CONNECT_COPY.md) for field text and the current privacy worksheet, and [the release checklist](docs/release-1.24-readiness.md) for all release gates.
+Updated December 2, 2026. GitHub release 1.25 is handled separately from these local App Store drafts. App Store upload and submission remain deferred. Use [APP_STORE_CONNECT_COPY.md](APP_STORE_CONNECT_COPY.md) for field text and the current privacy worksheet, and [the release checklist](docs/release-1.25-readiness.md) for all release gates.
 
 ## Baselines
 
 - Public App Store listing: [Timestamps & Summaries for YT](https://apps.apple.com/us/app/timestamps-summaries-for-yt/id6763356148?mt=12), app ID `6763356148`.
 - Apple's public US listing API returned **1.0.4**, free, with `currentVersionReleaseDate` **2026-05-11T11:47:27Z**, checked November 29, 2026.
-- GitHub release: **1.24 (build 10)**. The proposed App Store version is also 1.24/build 10, but no App Store distribution export/upload has been performed.
-- The App Store changelog is cumulative from the older listing: [paste-ready What's New](docs/app-store-whats-new-1.24.txt).
+- GitHub release: **1.25 (build 11)**. The proposed App Store version is also 1.25/build 11, but no App Store distribution export/upload has been performed.
+- The App Store changelog is cumulative from the older listing: [paste-ready What's New](docs/app-store-whats-new-1.25.txt).
 
 ## Prepared
 
 - Name, subtitle, promotional text, description, keywords and reviewer instructions are in [the copy document](APP_STORE_CONNECT_COPY.md).
 - Review has an account-free path: Channel chapters, the live Shared chapter example, and Apple Intelligence summaries on a compatible Mac.
 - Notes explain Codex device-code sign-in, optional Grok/Gemini, the public GitHub lookup and the hidden Timeline tab.
-- All cloud providers use one chapter prompt and preserve model times. Invalid returned rows are shown as errors, with no partial result saved.
+- All cloud providers use one chapter prompt, preserve model times and validate against the video duration when available. Invalid returned rows are shown as errors, with no partial result saved.
 - Public privacy and support sources describe Shared chapters and the active provider connections.
 - The privacy worksheet replaces stale “all video IDs remain local” and “only cloud paths transmit viewed content” claims. It records the active Codex account header and GitHub security logging for final owner review. The official preview's host-ID/profile flow is parked and is not part of this candidate.
 - The app retains its existing display name, icon, bundle identifiers, sandboxing and signing team.
@@ -24,15 +24,15 @@ Updated November 29, 2026. GitHub release 1.24 is handled separately from these 
 - [ ] User confirms the restored Codex sign-in, Chapters and Summary generation.
 - [ ] User finishes bot publishing and confirms a newly published record appears without regeneration.
 - [ ] Owner confirms the selected screenshots, reviewer contact details and final App Privacy selections.
-- [ ] After approval, export a new **App Store Connect** distribution build for 1.24/build 10. It is separate from the Developer ID ZIP.
+- [ ] After approval, export a new **App Store Connect** distribution build for 1.25/build 11. It is separate from the Developer ID ZIP.
 - [ ] Upload the new build and select it after processing. Confirm version/build and export-compliance state.
 - [ ] Enter metadata, complete content-rights questions and submit only when the owner requests it.
 
-Developer ID Release packaging is authorized for GitHub 1.24 and recorded in the release record. No App Store export, upload or submission is included. Keep signed Debug as the registered development host after packaging.
+Developer ID Release packaging is authorized for GitHub 1.25 and recorded in the release record. No App Store export, upload or submission is included. Keep signed Debug as the registered development host after packaging.
 
 ## Screenshot plan
 
-Use the existing icon and clean example-video assets as references. Final screenshots should show the actual 1.24 UI and contain no private account details:
+Use the existing icon and clean example-video assets as references. Final screenshots should show the actual 1.25 UI and contain no private account details:
 
 1. Shared chapters beside the example video, with the **Shared chapters** footer.
 2. A Summary view beside Transcript.
@@ -53,7 +53,7 @@ Apple requires the account holder's content-rights and privacy attestations. The
 
 The October 30, 2026 App Store export at `build/app-store-1.2-20261030/artifacts/Timestamps-and-Summaries-for-YT-1.2.pkg` is **1.2/build 8**. It was not uploaded or submitted during that preparation. Its SHA-256 is `4bb1436cef8447f010a6f643295b7f6af3d6e077f58aef543f762178320ecb8b`.
 
-That package predates Shared chapters and the current candidate and is not the 1.24 submission candidate. The earlier [1.2 What's New text](docs/app-store-whats-new-1.2.txt) is historical; use the new cumulative 1.24 copy.
+That package predates Shared chapters and the current candidate and is not the 1.25 submission candidate. The earlier [1.2 What's New text](docs/app-store-whats-new-1.2.txt) is historical; use the new cumulative 1.25 copy.
 
 ## Official references
 

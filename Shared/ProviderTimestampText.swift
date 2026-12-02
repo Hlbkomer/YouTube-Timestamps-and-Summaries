@@ -1,13 +1,10 @@
 import Foundation
 
 nonisolated enum ProviderTimestampError: LocalizedError {
-    case unavailableDuration
     case invalidChapter(line: String, reason: String)
 
     var errorDescription: String? {
         switch self {
-        case .unavailableDuration:
-            return "The video duration is unavailable. Try Chapters again after the video has loaded."
         case .invalidChapter(let line, let reason):
             return "The model returned an invalid chapter (\(reason)).\nReturned line:\n\(line)\nNo chapters were saved."
         }
@@ -16,14 +13,8 @@ nonisolated enum ProviderTimestampError: LocalizedError {
 
 /// Parses model chapter output without changing its timestamp values or topic choices.
 nonisolated enum ProviderTimestampText {
-    static func requireDuration(_ durationSeconds: Double) throws {
-        guard durationSeconds.isFinite, durationSeconds > 0 else {
-            throw ProviderTimestampError.unavailableDuration
-        }
-    }
-
     static func parsed(_ text: String, durationSeconds: Double) throws -> String {
-        try requireDuration(durationSeconds)
+        let hasDuration = durationSeconds.isFinite && durationSeconds > 0
         let lines = try chapterLines(text)
         guard !lines.isEmpty else {
             throw ProviderTimestampError.invalidChapter(line: text, reason: "no timestamp/title lines")
@@ -32,7 +23,7 @@ nonisolated enum ProviderTimestampText {
             guard let seconds = clockSeconds(time) else {
                 throw ProviderTimestampError.invalidChapter(line: originalLine, reason: "invalid clock time")
             }
-            guard Double(seconds) <= durationSeconds else {
+            if hasDuration && Double(seconds) > durationSeconds {
                 throw ProviderTimestampError.invalidChapter(line: originalLine,
                     reason: "past the video duration of \(String(format: "%.0f seconds", durationSeconds.rounded(.down)))")
             }

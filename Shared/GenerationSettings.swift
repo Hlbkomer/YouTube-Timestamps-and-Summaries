@@ -43,9 +43,10 @@ nonisolated struct GenerationSettings {
     static let appleSummaryStrategyRollingJoined = "rollingJoined"
     static let appleSummaryStrategyRollingComposed = "rollingComposed"
     #endif
-    static let preferNativeChapters = "preferNative"
+    static let preferSharedChapters = "preferShared"
+    static let preferChannelChapters = "preferChannel"
     static let alwaysGenerateChapters = "alwaysGenerate"
-    static let defaultChapterPreference = preferNativeChapters
+    static let defaultChapterPreference = preferSharedChapters
 
     static var providerUserAgent: String {
         let version = ((Bundle.main.object(
@@ -101,7 +102,7 @@ nonisolated struct GenerationSettings {
         let defaults = sharedDefaults
         return GenerationSettings(
             providerID: defaults.string(forKey: providerIDKey) ?? defaultProviderID,
-            modelID: defaults.string(forKey: modelIDKey) ?? defaultModelID,
+            modelID: defaults.string(forKey: modelIDKey) ?? "",
             summaryEngine: defaults.string(forKey: summaryEngineKey) ?? defaultSummaryEngine,
             summaryModelID: defaults.string(forKey: summaryModelIDKey),
             chapterPreference: defaults.string(forKey: chapterPreferenceKey) ?? defaultChapterPreference
@@ -115,6 +116,11 @@ nonisolated struct GenerationSettings {
         defaults.set(summaryModelID, forKey: Self.summaryModelIDKey)
         defaults.set(summaryEngine, forKey: Self.summaryEngineKey)
         defaults.set(chapterPreference, forKey: Self.chapterPreferenceKey)
+    }
+
+    func effectiveSummaryModelID(appleAvailable: Bool, providerConnected: Bool) -> String {
+        if !providerConnected && appleAvailable { return Self.appleIntelligenceModelID }
+        return summaryModelID
     }
 
     var payload: [String: Any] {
@@ -139,12 +145,16 @@ nonisolated struct GenerationSettings {
     static var chapterPreferenceOptions: [[String: String]] {
         [
             [
-                "id": preferNativeChapters,
-                "label": "Prefer existing chapters when available",
+                "id": preferSharedChapters,
+                "label": "Shared chapters first",
+            ],
+            [
+                "id": preferChannelChapters,
+                "label": "Channel chapters first",
             ],
             [
                 "id": alwaysGenerateChapters,
-                "label": "Always generate chapters",
+                "label": "Generated chapters first",
             ],
         ]
     }
@@ -180,6 +190,25 @@ nonisolated struct GenerationSettings {
     }
 
     static func modelOptions(for providerID: String) -> [[String: String]] {
+        let providerID = normalizedProviderID(providerID)
+        let builtIn = builtInModelOptions(for: providerID)
+        guard let catalog = ProviderModelCatalog.cached(for: providerID) else { return builtIn }
+
+        let builtInIDs = Set(builtIn.compactMap { $0["id"] })
+        let curated = catalog.models.filter { model in
+            !catalog.hides(model.id) && (
+                providerID == geminiProviderID || builtInIDs.contains(model.id)
+                    || allowsFutureModelID(model.id, providerID: providerID)
+            )
+        }
+        let includedIDs = Set(curated.map(\.id))
+        return curated.map(\.option) + builtIn.filter { option in
+            guard let id = option["id"] else { return false }
+            return !includedIDs.contains(id) && !catalog.hides(id)
+        }
+    }
+
+    private static func builtInModelOptions(for providerID: String) -> [[String: String]] {
         switch normalizedProviderID(providerID) {
         case geminiProviderID:
             return [
@@ -260,7 +289,13 @@ nonisolated struct GenerationSettings {
     }
 
     static func supportedModelIDs(for providerID: String) -> Set<String> {
-        Set(modelOptions(for: providerID).compactMap { $0["id"] })
+        let providerID = normalizedProviderID(providerID)
+        let builtIn = Set(builtInModelOptions(for: providerID).compactMap { $0["id"] })
+        guard let catalog = ProviderModelCatalog.cached(for: providerID) else { return builtIn }
+        let additional = catalog.models.map(\.id).filter {
+            providerID == geminiProviderID || allowsFutureModelID($0, providerID: providerID)
+        }
+        return builtIn.union(additional).subtracting(catalog.unsupportedModelIDs ?? [])
     }
 
     static func normalizedModelID(
@@ -268,16 +303,20 @@ nonisolated struct GenerationSettings {
         providerID: String,
         fallback: String? = nil
     ) -> String {
+        usableModelID(modelID, providerID: providerID) ?? fallback ?? defaultModelID(for: providerID)
+    }
+
+    static func usableModelID(_ modelID: String, providerID: String) -> String? {
         let candidate = canonicalModelID(modelID, providerID: providerID)
-        guard isUsableModelID(candidate, providerID: providerID) else {
-            return fallback ?? defaultModelID(for: providerID)
-        }
-        return candidate
+        return isUsableModelID(candidate, providerID: providerID) ? candidate : nil
     }
 
     static func isUsableModelID(_ modelID: String, providerID: String) -> Bool {
         let candidate = canonicalModelID(modelID, providerID: providerID)
         let normalizedProviderID = normalizedProviderID(providerID)
+        if ProviderModelCatalog.cached(for: normalizedProviderID)?.isUnsupported(candidate) == true {
+            return false
+        }
         if supportedModelIDs(for: normalizedProviderID).contains(candidate) {
             return true
         }
@@ -285,11 +324,18 @@ nonisolated struct GenerationSettings {
     }
 
     static func defaultModelID(for providerID: String) -> String {
-        switch normalizedProviderID(providerID) {
-        case grokProviderID: return defaultGrokModelID
-        case geminiProviderID: return defaultGeminiModelID
-        default: return defaultModelID
+        let providerID = normalizedProviderID(providerID)
+        let builtInDefault = switch providerID {
+        case grokProviderID: defaultGrokModelID
+        case geminiProviderID: defaultGeminiModelID
+        default: defaultModelID
         }
+        if let configured = ProviderModelCatalog.cached(for: providerID)?.defaultModelID,
+           isUsableModelID(configured, providerID: providerID) {
+            return configured
+        }
+        if isUsableModelID(builtInDefault, providerID: providerID) { return builtInDefault }
+        return modelOptions(for: providerID).first?["id"] ?? builtInDefault
     }
 
     static func providerLabel(for providerID: String) -> String {
@@ -332,7 +378,7 @@ nonisolated struct GenerationSettings {
         case chatGPTLunaModelID, chatGPT62SolModelID, chatGPTTerraModelID:
             return ["effort": "low"]
         default:
-            return nil
+            return catalogModel(normalizedModel, providerID: chatGPTProviderID)?.reasoningEffort.map { ["effort": $0] }
         }
     }
 
@@ -352,7 +398,8 @@ nonisolated struct GenerationSettings {
     /// Older and future model families retain the provider default until
     /// separately validated.
     static func grokReasoningEffort(for modelID: String) -> String? {
-        requiresExplicitLowGrokReasoning(modelID) ? "low" : nil
+        requiresExplicitLowGrokReasoning(modelID)
+            ? "low" : catalogModel(modelID, providerID: grokProviderID)?.reasoningEffort
     }
 
     static func grokReasoningRequestValue(for modelID: String) -> [String: String]? {
@@ -367,9 +414,18 @@ nonisolated struct GenerationSettings {
     }
 
     static func modelLabel(for modelID: String, providerID: String = defaultProviderID) -> String {
-        modelOptions(for: providerID)
+        catalogModel(modelID, providerID: providerID)?.label ?? builtInModelOptions(for: providerID)
             .first { $0["id"] == modelID }?["label"]
             ?? generatedModelLabel(for: modelID, providerID: providerID)
+    }
+
+    static func geminiOutputTokenLimit(for modelID: String) -> Int {
+        if let limit = catalogModel(modelID, providerID: geminiProviderID)?.maxOutputTokens { return limit }
+        return [geminiHydrogenModelID, geminiNeonModelID].contains(modelID) ? 65_536 : 16_384
+    }
+
+    private static func catalogModel(_ modelID: String, providerID: String) -> ProviderModelCatalog.Model? {
+        ProviderModelCatalog.cached(for: providerID)?.models.first { $0.id == modelID }
     }
 
     static func normalizedProviderID(_ providerID: String) -> String {

@@ -65,6 +65,17 @@ test("shared chapter requests forward only a valid video ID to the native reader
     assert.equal(sent.length, 1);
 });
 
+test("the chapter preference can be read independently of provider status", async () => {
+    const sent = [];
+    const sandbox = loadBackgroundSandbox(async (_app, message) => {
+        sent.push(message.action);
+        return { ok: true, chapterPreference: "preferChannel" };
+    });
+    const result = await sandbox.onMessageHandler({ type: "ai:getChapterPreference" });
+    assert.equal(result.chapterPreference, "preferChannel");
+    assert.deepEqual(sent, ["getChapterPreference"]);
+});
+
 test("native generation diagnostics expose xAI latency and token usage", () => {
     const { appendNativeGenerationDiagnostics } = loadBackgroundSandbox();
     const job = { messages: [] };
@@ -248,6 +259,30 @@ test("chapter jobs forward actual duration to every provider without forwarding 
         assert.equal(sent[1].videoTitle, undefined);
         assert.equal(sent[1].videoDescription, undefined);
         assert.equal(result.text, "00:00 Intro\n02:31 Topic");
+    }
+});
+
+test("generation stops before dispatch after lookup failure or a change to the requested engine", async () => {
+    const selection = { providerID: "googleGemini", modelID: "appleIntelligence", summaryEngine: "appleIntelligence" };
+    const cases = [
+        [{ ok: false }, /read generation settings/],
+        [{ ok: true, settings: { providerID: "googleGemini", summaryModelID: "gemini-4-neon", summaryEngine: "selectedModel" } }, /settings changed/],
+        [{ ok: true, summaryAvailable: false, settings: { providerID: "googleGemini", summaryModelID: "appleIntelligence", summaryEngine: "appleIntelligence" } }, /Apple Intelligence is not available/],
+    ];
+    for (const [status, error] of cases) {
+        const actions = [];
+        const sandbox = loadBackgroundSandbox(async (_appID, message) => {
+            actions.push(message.action);
+            return status;
+        });
+        const started = await sandbox.onMessageHandler({
+            type: "ai:startGenerate", kind: "selectedProviderSummary", expectedSettings: selection,
+            transcript: "[00:00] Local summary fixture",
+        });
+        const result = await waitForBackgroundJob(sandbox, started.jobId);
+        assert.equal(result.status, "failed");
+        assert.match(result.error, error);
+        assert.deepEqual(actions, ["getGenerationSettings"]);
     }
 });
 
