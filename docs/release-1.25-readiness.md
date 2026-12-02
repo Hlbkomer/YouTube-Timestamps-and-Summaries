@@ -22,3 +22,9 @@ Version **1.25**, build **11**, tag **v1.25**. The GitHub Developer ID package a
 - `Timestamps-and-Summaries-for-YT.zip` SHA-256 is `b002a2494634d6925292b0053a183d812f14e2cda8f9fc77e585f4ed32f96b65`.
 - The ZIP and checksum are retained under `build/release-1.25/artifacts/`. The Apple receipt is in `/private/tmp/yts-release-1.25-20261202/notarization-info.json`.
 - The signed Debug host was re-registered after packaging. `pluginkit` confirmed a single registered Safari extension from the normal Debug build path.
+
+## Publication
+
+- [GitHub release 1.25](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.25) was published on December 2, 2026 at 12:25 CET with the notarized ZIP and `SHA256SUMS`. The annotated tag points to `c738de30982e8dfde88eb17ed5b372277141fd08`.
+- The unauthenticated latest-release download matched the verified SHA-256. Its host and extension report **1.25/build 11** and the Applications shortcut targets `/Applications`.
+- [GitHub Pages deployment](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/actions/runs/46871027150) succeeded for the release commit. The live Home, Support, Privacy and Terms pages, navigation, canonical URLs, stylesheet and images passed checks. The versioned release link, stable download link, public model catalog and four legacy redirects were verified.
