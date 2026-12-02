@@ -10,7 +10,7 @@ home: true
     <div>
       <p class="yts-kicker">Safari extension for macOS</p>
       <h1>Better YouTube Chapters</h1>
-      <p class="yts-lede">Use Channel chapters, reuse Shared chapters, or generate chapters from the transcript. Read summaries beside the video and click a chapter to jump to that moment.</p>
+      <p class="yts-lede">Add chapters and summaries to YouTube’s <em>In this video</em> panel. Click a chapter to jump to that part of the video, or read the summary alongside the transcript.</p>
       <div class="yts-actions">
         <a class="yts-button yts-button-primary" href="https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/latest/download/Timestamps-and-Summaries-for-YT.zip">Download version {{ site.release_version }}</a>
         <a class="yts-button" href="https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v{{ site.release_version }}">What’s new</a>
