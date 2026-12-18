@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-18",
   "providers": {
     "openaiCodex": {
       "defaultModelID": "gpt-6-luna",
@@ -35,10 +35,10 @@
       "excludedModelIDPrefixes": []
     },
     "googleGemini": {
-      "defaultModelID": "gemini-4-hydrogen",
+      "defaultModelID": "gemini-helium",
       "models": [
         { "id": "gemini-4-neon", "label": "Gemini 4 Neon", "reasoningEffort": "low", "maxOutputTokens": 65536 },
-        { "id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "reasoningEffort": "low", "maxOutputTokens": 65536 },
+        { "id": "gemini-helium", "label": "Gemini Helium", "reasoningEffort": "low", "maxOutputTokens": 65536 },
         { "id": "gemini-flash-latest", "label": "Gemini Flash (latest)", "reasoningEffort": "low", "maxOutputTokens": 16384 }
       ]
     },

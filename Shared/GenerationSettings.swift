@@ -11,13 +11,14 @@ nonisolated struct GenerationSettings {
     static let modelIDKey = "generation.modelID"
     static let summaryEngineKey = "generation.summaryEngine"
     static let summaryModelIDKey = "generation.summaryModelID"
+    static let generateSummariesAutomaticallyKey = "generation.generateSummariesAutomatically"
     static let chapterPreferenceKey = "generation.chapterPreference"
 
     static let chatGPTProviderID = "openaiCodex"
     static let grokProviderID = "xaiOAuth"
     static let geminiProviderID = "googleGemini"
-    static let geminiHydrogenModelID = "gemini-4-hydrogen"
-    static let defaultGeminiModelID = geminiHydrogenModelID
+    static let geminiHeliumModelID = "gemini-helium"
+    static let defaultGeminiModelID = geminiHeliumModelID
     static let geminiFlashModelID = "gemini-flash-latest"
     static let geminiNeonModelID = "gemini-4-neon"
     static let geminiThinkingLevel = "LOW"
@@ -62,13 +63,15 @@ nonisolated struct GenerationSettings {
     let summaryModelID: String
     let summaryEngine: String
     let chapterPreference: String
+    let generateSummariesAutomatically: Bool
 
     init(
         providerID: String,
         modelID: String,
         summaryEngine: String,
         summaryModelID: String? = nil,
-        chapterPreference: String = defaultChapterPreference
+        chapterPreference: String = defaultChapterPreference,
+        generateSummariesAutomatically: Bool = true
     ) {
         let normalizedProviderID = Self.normalizedProviderID(providerID)
         let normalizedModelID = Self.normalizedModelID(modelID, providerID: normalizedProviderID)
@@ -92,6 +95,7 @@ nonisolated struct GenerationSettings {
             ? Self.defaultSummaryEngine
             : Self.appleIntelligenceModelID
         self.chapterPreference = Self.normalizedChapterPreference(chapterPreference)
+        self.generateSummariesAutomatically = generateSummariesAutomatically
     }
 
     static var sharedDefaults: UserDefaults {
@@ -105,7 +109,8 @@ nonisolated struct GenerationSettings {
             modelID: defaults.string(forKey: modelIDKey) ?? "",
             summaryEngine: defaults.string(forKey: summaryEngineKey) ?? defaultSummaryEngine,
             summaryModelID: defaults.string(forKey: summaryModelIDKey),
-            chapterPreference: defaults.string(forKey: chapterPreferenceKey) ?? defaultChapterPreference
+            chapterPreference: defaults.string(forKey: chapterPreferenceKey) ?? defaultChapterPreference,
+            generateSummariesAutomatically: defaults.object(forKey: generateSummariesAutomaticallyKey) as? Bool ?? true
         )
     }
 
@@ -116,6 +121,7 @@ nonisolated struct GenerationSettings {
         defaults.set(summaryModelID, forKey: Self.summaryModelIDKey)
         defaults.set(summaryEngine, forKey: Self.summaryEngineKey)
         defaults.set(chapterPreference, forKey: Self.chapterPreferenceKey)
+        defaults.set(generateSummariesAutomatically, forKey: Self.generateSummariesAutomaticallyKey)
     }
 
     func effectiveSummaryModelID(appleAvailable: Bool, providerConnected: Bool) -> String {
@@ -130,6 +136,7 @@ nonisolated struct GenerationSettings {
             "summaryModelID": summaryModelID,
             "summaryEngine": summaryEngine,
             "chapterPreference": chapterPreference,
+            "generateSummariesAutomatically": generateSummariesAutomatically,
         ]
     }
 
@@ -212,10 +219,10 @@ nonisolated struct GenerationSettings {
         switch normalizedProviderID(providerID) {
         case geminiProviderID:
             return [
-                // Descending standard API cost. Keep Hydrogen ahead of
+                // Descending standard API cost. Keep Helium ahead of
                 // Flash latest when their token prices become equal.
                 ["id": geminiNeonModelID, "label": "Gemini 4 Neon"],
-                ["id": geminiHydrogenModelID, "label": "Gemini 4 Hydrogen"],
+                ["id": geminiHeliumModelID, "label": "Gemini Helium"],
                 ["id": geminiFlashModelID, "label": "Gemini Flash (latest)"],
             ]
         case grokProviderID:
@@ -421,7 +428,7 @@ nonisolated struct GenerationSettings {
 
     static func geminiOutputTokenLimit(for modelID: String) -> Int {
         if let limit = catalogModel(modelID, providerID: geminiProviderID)?.maxOutputTokens { return limit }
-        return [geminiHydrogenModelID, geminiNeonModelID].contains(modelID) ? 65_536 : 16_384
+        return [geminiHeliumModelID, geminiNeonModelID].contains(modelID) ? 65_536 : 16_384
     }
 
     private static func catalogModel(_ modelID: String, providerID: String) -> ProviderModelCatalog.Model? {
@@ -523,7 +530,7 @@ nonisolated struct GenerationSettings {
                 switch word {
                 case "flash": return "Flash"
                 case "lite": return "Lite"
-                case "hydrogen": return "Hydrogen"
+                case "helium": return "Helium"
                 case "neon": return "Neon"
                 default: return String(word)
                 }

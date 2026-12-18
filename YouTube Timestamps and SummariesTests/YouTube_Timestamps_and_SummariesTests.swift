@@ -589,6 +589,7 @@ struct YouTube_Timestamps_and_SummariesTests {
         let data = try Data(contentsOf: repositoryURL("docs/model-catalog.json"))
         let catalog = try #require(ProviderModelCatalog.validated(data))
         #expect(catalog.providers[GenerationSettings.geminiProviderID]?.models.count == 3)
+        #expect(catalog.providers[GenerationSettings.geminiProviderID]?.defaultModelID == GenerationSettings.defaultGeminiModelID)
         let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let providers = try #require(root["providers"] as? [String: Any])
 
@@ -628,7 +629,7 @@ struct YouTube_Timestamps_and_SummariesTests {
 
     @Test func catalogRejectsUnsupportedSchemaAndIncompatibleModelParameters() throws {
         let catalog = """
-        {"version":1,"providers":{"googleGemini":{"defaultModelID":"gemini-example",
+        {"version":1,"updatedAt":"\(ProviderModelCatalog.builtInUpdatedAt)","providers":{"googleGemini":{"defaultModelID":"gemini-example",
           "models":[{"id":"gemini-example","label":"Example","reasoningEffort":"low","maxOutputTokens":8192}]}}}
         """
         let parsed = try #require(ProviderModelCatalog.validated(Data(catalog.utf8)))
@@ -636,6 +637,8 @@ struct YouTube_Timestamps_and_SummariesTests {
         #expect(gemini.models.first?.maxOutputTokens == 8192)
         for invalid in [
             catalog.replacingOccurrences(of: "\"version\":1", with: "\"version\":2"),
+            catalog.replacingOccurrences(of: ProviderModelCatalog.builtInUpdatedAt, with: "2000-01-01"),
+            catalog.replacingOccurrences(of: ProviderModelCatalog.builtInUpdatedAt, with: "2027-1-01"),
             catalog.replacingOccurrences(of: "gemini-example", with: "gemini-example/other"),
             catalog.replacingOccurrences(of: "\"low\"", with: "\"high\""),
             catalog.replacingOccurrences(of: "8192", with: "0"),
@@ -648,7 +651,7 @@ struct YouTube_Timestamps_and_SummariesTests {
     @Test func savedLocalSummaryStaysLocalWithCloudAvailable() {
         let settings = GenerationSettings(
             providerID: GenerationSettings.geminiProviderID,
-            modelID: GenerationSettings.geminiHydrogenModelID,
+            modelID: GenerationSettings.geminiHeliumModelID,
             summaryEngine: "appleIntelligence"
         )
         #expect(settings.effectiveSummaryModelID(appleAvailable: false, providerConnected: true) == GenerationSettings.appleIntelligenceModelID)

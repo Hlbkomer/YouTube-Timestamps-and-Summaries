@@ -141,7 +141,9 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             modelID: body["modelID"] as? String ?? (providerChanged ? "" : current.modelID),
             summaryEngine: body["summaryEngine"] as? String ?? current.summaryEngine,
             summaryModelID: body["summaryModelID"] as? String ?? previousSummaryModel,
-            chapterPreference: body["chapterPreference"] as? String ?? current.chapterPreference
+            chapterPreference: body["chapterPreference"] as? String ?? current.chapterPreference,
+            generateSummariesAutomatically: body["generateSummariesAutomatically"] as? Bool
+                ?? current.generateSummariesAutomatically
         )
         settings.save()
         Task { @MainActor in
@@ -590,7 +592,8 @@ final class ViewController: NSViewController, WKNavigationDelegate, WKScriptMess
             modelID: settings.modelID,
             summaryEngine: settings.summaryEngine,
             summaryModelID: summaryModelID,
-            chapterPreference: settings.chapterPreference
+            chapterPreference: settings.chapterPreference,
+            generateSummariesAutomatically: settings.generateSummariesAutomatically
         )
     }
 

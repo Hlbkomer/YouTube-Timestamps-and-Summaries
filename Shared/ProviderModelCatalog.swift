@@ -2,6 +2,8 @@ import Foundation
 
 nonisolated struct ProviderModelCatalog: Decodable, Sendable {
     static let cacheKey = "generation.modelCatalog"
+    // Keep this date in sync with the catalog when the built-in choices change.
+    static let builtInUpdatedAt = "2026-12-18"
     private static let maximumBytes = 64 * 1024
 
     struct Provider: Decodable, Sendable {
@@ -58,11 +60,14 @@ nonisolated struct ProviderModelCatalog: Decodable, Sendable {
     }
 
     let version: Int
+    let updatedAt: String
     let providers: [String: Provider]
 
     static func validated(_ data: Data) -> Self? {
         guard data.count <= maximumBytes,
               let catalog = try? JSONDecoder().decode(Self.self, from: data), catalog.version == 1,
+              catalog.updatedAt.wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) != nil,
+              catalog.updatedAt >= builtInUpdatedAt,
               !catalog.providers.isEmpty else { return nil }
         for (providerID, provider) in catalog.providers {
             let ids = Set(provider.models.map(\.id))

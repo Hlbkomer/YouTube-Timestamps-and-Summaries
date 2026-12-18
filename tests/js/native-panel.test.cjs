@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const { createNativePanelController, createPanelCloseLifecycle } = require(
     "../../YouTube Timestamps and Summaries Extension/Resources/native-panel.js",
@@ -624,6 +625,23 @@ test("a preserved native header copy control is rewired after the script reloads
     };
     listeners.get("host:click")[0](event);
     assert.equal(copyCount, 1);
+});
+
+test("copied chapters use the same attribution for all three sources", () => {
+    const source = fs.readFileSync(path.resolve(
+        __dirname,
+        "../../YouTube Timestamps and Summaries Extension/Resources/content.js",
+    ), "utf8");
+    const state = { timestampsText: "00:00 Intro", summaryText: "Example summary" };
+    const context = vm.createContext({ state, isTimestampTab: (kind) => kind === "timestamps" });
+    vm.runInContext(source.slice(source.indexOf("function activeText("), source.indexOf("function hasCopyText(")), context);
+
+    const attribution = "Timestamps created with Timestamps & Summaries for YT, a free Safari extension.";
+    for (const timestampsSource of ["youtubeChapters", "sharedChapters", "generated"]) {
+        state.timestampsSource = timestampsSource;
+        assert.equal(context.copyText("timestamps"), `00:00 Intro\n\n${attribution}`);
+    }
+    assert.equal(context.copyText("summary"), "Example summary\n\nSummary created with Timestamps & Summaries for YT, a free Safari extension.");
 });
 
 test("native synchronization avoids unconditional control rewrites", () => {

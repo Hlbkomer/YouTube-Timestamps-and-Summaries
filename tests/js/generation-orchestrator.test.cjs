@@ -26,7 +26,7 @@ function chapterGenerationHarness({ player = {}, initialResponse = null, onPoll 
     const state = {
         generationMode: "selectedProvider", errors: {}, debug: {}, isLoading: {},
         generationDurationsMs: {}, generationEngineLabels: {}, generationIDs: { timestamps: 0, summary: 0 },
-        settings: { providerID: "googleGemini", modelID: "gemini-4-hydrogen", summaryEngine: "selectedModel" },
+        settings: { providerID: "googleGemini", modelID: "gemini-helium", summaryEngine: "selectedModel" },
     };
     const context = vm.createContext({
         state,
@@ -123,13 +123,13 @@ test("an in-flight result stays with its original model after Settings changes",
     const harness = chapterGenerationHarness({
         onPoll: (state) => {
             state.settings.summaryModelID = "gemini-4-neon";
-            return { ok: true, text: "Hydrogen result", engineLabel: "Gemini 4 Hydrogen" };
+            return { ok: true, text: "Helium result", engineLabel: "Gemini Helium" };
         },
     });
     await harness.generate("summary");
-    assert.equal(harness.messages[0].expectedSettings.modelID, "gemini-4-hydrogen");
-    const key = "youtube-timestamps-generation:test-video:summary:googleGemini:gemini-4-hydrogen:selectedModel";
-    assert.equal(harness.savedResults.get(key)?.text, "Hydrogen result");
+    assert.equal(harness.messages[0].expectedSettings.modelID, "gemini-helium");
+    const key = "youtube-timestamps-generation:test-video:summary:googleGemini:gemini-helium:selectedModel";
+    assert.equal(harness.savedResults.get(key)?.text, "Helium result");
     assert.equal(harness.savedResults.size, 1);
     assert.equal(harness.state.summaryText, undefined);
 });
@@ -178,6 +178,47 @@ test("native chapters never suppress an unattempted automatic summary", () => {
             summary: false,
         },
     }), ["summary"]);
+});
+
+test("on-demand mode skips automatic Summary and keeps the manual action available", async () => {
+    const source = fs.readFileSync(path.resolve(__dirname, resources, "content.js"), "utf8");
+    const requests = [];
+    const state = { statusKnown: true, settings: { generateSummariesAutomatically: false }, autogenerationAttempted: {} };
+    const context = vm.createContext({
+        state,
+        document: { hidden: false },
+        isWatchPage: () => true,
+        watchVideoKey: () => "test-video",
+        chapterGenerationSurfaceAvailable: () => true,
+        applyPreferredChapters() {},
+        prefetchSharedChapters() {},
+        prefetchTranscript() {},
+        canGenerateTimestamps: () => true,
+        canGenerateSummary: () => true,
+        chapterSourceDecision: () => "generated",
+        automaticGenerationKinds,
+        requestGeneration: async (kind) => { requests.push(kind); },
+    });
+    vm.runInContext(source.slice(
+        source.indexOf("async function maybeGenerateSummary()"),
+        source.indexOf("function autogenerateAnalysisInBackground()"),
+    ), context);
+
+    await context.maybeAutogenerateAnalysis();
+    assert.deepEqual(requests, ["timestamps"]);
+    assert.equal(state.autogenerationAttempted.summary, undefined);
+
+    await context.maybeGenerateSummary();
+    assert.deepEqual(requests, ["timestamps", "summary"]);
+
+    state.settings.generateSummariesAutomatically = true;
+    state.statusChecking = true;
+    await context.maybeAutogenerateAnalysis();
+    assert.equal(requests.length, 2);
+
+    state.statusChecking = false;
+    await context.maybeAutogenerateAnalysis();
+    assert.deepEqual(requests, ["timestamps", "summary", "summary"]);
 });
 
 test("generation identity cannot collide across video resets", () => {

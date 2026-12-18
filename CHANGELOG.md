@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.26: 2026-12-18
+
+- Add **Generate automatically** next to the Summary model picker. Turn it off to generate summaries on demand from the Summary tab.
+- Replace Gemini 4 Hydrogen with Gemini Helium as the Gemini default for Chapters and Summary. Helium uses explicit low thinking.
+- Append the same app attribution to copied Channel, Shared and Generated chapters.
+
 ## v1.25: 2026-12-02
 
 - Default to Shared chapters, then Channel chapters, then Generated chapters. The app setting controls which source comes first, and the Chapters footer cycles through the available sources in the same order.

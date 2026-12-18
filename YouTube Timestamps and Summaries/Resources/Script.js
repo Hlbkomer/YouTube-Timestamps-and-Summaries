@@ -9,6 +9,7 @@ const providerSelect = document.getElementById("provider-select");
 const modelSelect = document.getElementById("model-select");
 const chapterPreferenceSelect = document.getElementById("chapter-preference-select");
 const summarySelect = document.getElementById("summary-select");
+const summaryAutomatic = document.getElementById("summary-automatic");
 const codexSignInButton = document.getElementById("codex-sign-in");
 const codexSignOutButton = document.getElementById("codex-sign-out");
 const copyCodexCodeButton = document.getElementById("copy-codex-code");
@@ -33,13 +34,15 @@ function settingsLabel(useSettingsLabel) {
     return useSettingsLabel ? "Settings" : "Preferences";
 }
 
-function renderChecklist() {
+function renderChecklist(generateSummariesAutomatically) {
     const items = [
         "Optional: Connect ChatGPT, Grok, or Gemini for Timestamps and model-powered Summaries.",
         "Choose the models used for Timestamps and Summary.",
         "Enable the Safari extension.",
         "Open a YouTube video with captions or a transcript.",
-        "<strong>Summary</strong> appears automatically. <strong>Timestamps</strong> appear when the selected provider is ready.",
+        generateSummariesAutomatically
+            ? "<strong>Summary</strong> appears automatically. <strong>Timestamps</strong> appear when the selected provider is ready."
+            : "Select <strong>Summary</strong> to generate it. <strong>Timestamps</strong> appear when the selected provider is ready.",
     ];
     checklist.innerHTML = items.map((item) => `<li>${item}</li>`).join("");
 }
@@ -75,10 +78,10 @@ function summaryModelUsesAppleIntelligence(modelID) {
 }
 
 window.renderAppState = function renderAppState(state) {
-    renderChecklist();
-
     const label = settingsLabel(Boolean(state.usesSettingsLabel));
     const settings = state.settings || {};
+    summaryAutomatic.checked = settings.generateSummariesAutomatically !== false;
+    renderChecklist(summaryAutomatic.checked);
     const selectedProviderID = settings.providerID || "openaiCodex";
     const providerOptions = (state.providerOptions || []).map((option) => ({
         ...option,
@@ -210,6 +213,10 @@ summarySelect.addEventListener("change", () => {
         summaryEngine: summaryModelUsesAppleIntelligence(summarySelect.value) ? "appleIntelligence" : "selectedModel",
         summaryModelID: summarySelect.value,
     });
+});
+
+summaryAutomatic.addEventListener("change", () => {
+    post("saveGenerationSettings", { generateSummariesAutomatically: summaryAutomatic.checked });
 });
 
 codexSignInButton.addEventListener("click", () => {

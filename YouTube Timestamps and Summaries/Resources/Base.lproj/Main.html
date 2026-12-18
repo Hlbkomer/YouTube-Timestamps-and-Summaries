@@ -22,7 +22,7 @@
         </section>
 
         <section class="panel status-panel">
-            <div>
+            <div class="generation-settings">
                 <p class="section-label">Generation Setup</p>
                 <label class="field compact-field">
                     <span>Provider</span>
@@ -36,10 +36,14 @@
                     <span>Chapters</span>
                     <select id="chapter-preference-select"></select>
                 </label>
-                <label class="field compact-field">
-                    <span>Summary model</span>
+                <div class="field compact-field summary-field">
+                    <label for="summary-select">Summary model</label>
                     <select id="summary-select"></select>
-                </label>
+                    <label class="summary-automatic-field">
+                        <input id="summary-automatic" type="checkbox" role="switch" checked>
+                        <span>Generate automatically</span>
+                    </label>
+                </div>
             </div>
         </section>
 

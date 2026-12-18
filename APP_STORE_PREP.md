@@ -1,13 +1,13 @@
-# App Store preparation: 1.25 (build 11)
+# App Store preparation: 1.26 (build 12)
 
-Updated December 2, 2026. GitHub release 1.25 is handled separately from these local App Store drafts. App Store upload and submission remain deferred. Use [APP_STORE_CONNECT_COPY.md](APP_STORE_CONNECT_COPY.md) for field text and the current privacy worksheet, and [the release checklist](docs/release-1.25-readiness.md) for all release gates.
+Updated December 18, 2026. GitHub release 1.26 is handled separately from these local App Store drafts. App Store upload and submission remain deferred. Use [APP_STORE_CONNECT_COPY.md](APP_STORE_CONNECT_COPY.md) for field text and the current privacy worksheet, and [the release checklist](docs/release-1.26-readiness.md) for all release gates.
 
 ## Baselines
 
 - Public App Store listing: [Timestamps & Summaries for YT](https://apps.apple.com/us/app/timestamps-summaries-for-yt/id6763356148?mt=12), app ID `6763356148`.
 - Apple's public US listing API returned **1.0.4**, free, with `currentVersionReleaseDate` **2026-05-11T11:47:27Z**, checked November 29, 2026.
-- GitHub release: **1.25 (build 11)**. The proposed App Store version is also 1.25/build 11, but no App Store distribution export/upload has been performed.
-- The App Store changelog is cumulative from the older listing: [paste-ready What's New](docs/app-store-whats-new-1.25.txt).
+- GitHub release: **1.26 (build 12)**. The proposed App Store version is also 1.26/build 12, but no App Store distribution export/upload has been performed.
+- The App Store changelog is cumulative from the older listing: [paste-ready What's New](docs/app-store-whats-new-1.26.txt).
 
 ## Prepared
 
@@ -24,15 +24,15 @@ Updated December 2, 2026. GitHub release 1.25 is handled separately from these l
 - [ ] User confirms the restored Codex sign-in, Chapters and Summary generation.
 - [ ] User finishes bot publishing and confirms a newly published record appears without regeneration.
 - [ ] Owner confirms the selected screenshots, reviewer contact details and final App Privacy selections.
-- [ ] After approval, export a new **App Store Connect** distribution build for 1.25/build 11. It is separate from the Developer ID ZIP.
+- [ ] After approval, export a new **App Store Connect** distribution build for 1.26/build 12. It is separate from the Developer ID ZIP.
 - [ ] Upload the new build and select it after processing. Confirm version/build and export-compliance state.
 - [ ] Enter metadata, complete content-rights questions and submit only when the owner requests it.
 
-Developer ID Release packaging is authorized for GitHub 1.25 and recorded in the release record. No App Store export, upload or submission is included. Keep signed Debug as the registered development host after packaging.
+Developer ID Release packaging is authorized for GitHub 1.26 and recorded in the release record. No App Store export, upload or submission is included. Keep signed Debug as the registered development host after packaging.
 
 ## Screenshot plan
 
-Use the existing icon and clean example-video assets as references. Final screenshots should show the actual 1.25 UI and contain no private account details:
+Use the existing icon and clean example-video assets as references. Final screenshots should show the actual 1.26 UI and contain no private account details:
 
 1. Shared chapters beside the example video, with the **Shared chapters** footer.
 2. A Summary view beside Transcript.
@@ -53,7 +53,7 @@ Apple requires the account holder's content-rights and privacy attestations. The
 
 The October 30, 2026 App Store export at `build/app-store-1.2-20261030/artifacts/Timestamps-and-Summaries-for-YT-1.2.pkg` is **1.2/build 8**. It was not uploaded or submitted during that preparation. Its SHA-256 is `4bb1436cef8447f010a6f643295b7f6af3d6e077f58aef543f762178320ecb8b`.
 
-That package predates Shared chapters and the current candidate and is not the 1.25 submission candidate. The earlier [1.2 What's New text](docs/app-store-whats-new-1.2.txt) is historical; use the new cumulative 1.25 copy.
+That package predates Shared chapters and the current candidate and is not the 1.26 submission candidate. The earlier [1.2 What's New text](docs/app-store-whats-new-1.2.txt) is historical; use the new cumulative 1.26 copy.
 
 ## Official references
 

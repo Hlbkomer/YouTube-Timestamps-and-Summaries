@@ -348,16 +348,35 @@ test("changing the chapter preference does not save a temporary Summary selectio
     assert.equal(posted.providerID, undefined);
 });
 
+test("the automatic summaries switch defaults on and saves only its boolean", () => {
+    const defaults = render({});
+    assert.equal(defaults.get("summary-automatic").checked, true);
+
+    const onDemand = render({ settings: { generateSummariesAutomatically: false } });
+    const toggle = onDemand.get("summary-automatic");
+    assert.equal(toggle.checked, false);
+    assert.match(onDemand.get("checklist").innerHTML, /Select <strong>Summary<\/strong>/);
+
+    for (const checked of [true, false]) {
+        toggle.checked = checked;
+        toggle.listeners.change();
+        assert.deepEqual({ ...onDemand.postedMessages.at(-1) }, {
+            action: "saveGenerationSettings",
+            generateSummariesAutomatically: checked,
+        });
+    }
+});
+
 
 test("Gemini connection enables its models and keeps Apple Summary selectable", () => {
     const models = [
         { id: "gemini-4-neon", label: "Gemini 4 Neon" },
-        { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+        { id: "gemini-helium", label: "Gemini Helium" },
         { id: "gemini-flash-latest", label: "Gemini Flash (latest)" },
     ];
     const elements = render({
         gemini: { connected: true },
-        settings: { providerID: "googleGemini", modelID: "gemini-4-hydrogen", summaryModelID: "appleIntelligence" },
+        settings: { providerID: "googleGemini", modelID: "gemini-helium", summaryModelID: "appleIntelligence" },
         modelOptions: models,
         summaryOptions: [
             { id: "appleIntelligence", label: "Apple Intelligence" },
@@ -368,8 +387,8 @@ test("Gemini connection enables its models and keeps Apple Summary selectable", 
     assert.equal(elements.get("provider-select").dataset.selectedUnavailable, "false");
     assert.equal(elements.get("model-select").disabled, false);
     assert.equal(elements.get("summary-select").value, "appleIntelligence");
-    assert.equal(elements.get("model-select").value, "gemini-4-hydrogen");
-    assert.match(elements.get("summary-select").innerHTML, /Apple Intelligence.*Gemini 4 Neon.*Gemini 4 Hydrogen.*Gemini Flash/);
+    assert.equal(elements.get("model-select").value, "gemini-helium");
+    assert.match(elements.get("summary-select").innerHTML, /Apple Intelligence.*Gemini 4 Neon.*Gemini Helium.*Gemini Flash/);
     assert.equal(elements.get("gemini-status").textContent, "Gemini is connected.");
     assert.equal(elements.get("gemini-api-key").value, "");
     assert.equal(elements.get("gemini-disconnect").hidden, false);

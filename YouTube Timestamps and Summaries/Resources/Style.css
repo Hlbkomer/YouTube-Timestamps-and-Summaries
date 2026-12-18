@@ -132,11 +132,67 @@ body {
     margin: 10px 0 0;
 }
 
-.field span {
+.field span,
+.summary-field > label[for="summary-select"] {
     font-weight: 650;
 }
 
-.field input,
+.generation-settings {
+    display: grid;
+    grid-template-columns: 150px minmax(220px, auto) max-content;
+    column-gap: 8px;
+}
+
+.generation-settings > .compact-field {
+    grid-column: 1 / span 2;
+    grid-template-columns: subgrid;
+}
+
+.generation-settings > .section-label,
+.generation-settings > .summary-field {
+    grid-column: 1 / -1;
+}
+
+.summary-automatic-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 8px;
+    font-weight: 650;
+}
+
+.summary-automatic-field input {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+    background: var(--surface);
+}
+
+.summary-automatic-field input::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+.summary-automatic-field input:checked {
+    justify-content: flex-end;
+    background: var(--accent);
+}
+
+.summary-automatic-field input:checked::before {
+    background: white;
+}
+
+.field > input,
 .field select {
     width: 100%;
     border: 1px solid var(--panel-border);

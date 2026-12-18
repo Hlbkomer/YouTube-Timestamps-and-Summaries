@@ -1,6 +1,6 @@
 # Generation workflow
 
-Version 1.25/build 11. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
+Version 1.26/build 12. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
 
 ## 1. Open a supported video
 
@@ -101,6 +101,8 @@ The public Shared library has separate read caches and its own publishing workfl
 ## 7. Summary and errors
 
 Summary is a separate job. It uses the chosen cloud summary model or Apple Intelligence on a compatible Mac, reuses the transcript and displays its own result/model/time note. Selecting Apple Intelligence keeps the summary local. If it is unavailable, the sidebar reports that state and a cloud summary requires a selection in Settings. Apple Intelligence may plan several local calls for a transcript that does not fit its measured input budget.
+
+**Generate automatically** is on by default next to the Summary model picker. With the switch off, select **Summary** to view a cached result or start generation. If the panel opens on an empty Summary tab, use **Generate summary**.
 
 Provider errors, known incomplete/truncated responses, unavailable connections and missing transcripts produce errors rather than a fabricated result. No automatic billed generation retry is added. Chapters and Summary can succeed or fail independently. Native/provider credentials stay in Keychain and are not exposed to YouTube or the Shared library.
 

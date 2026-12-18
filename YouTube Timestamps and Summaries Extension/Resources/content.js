@@ -150,6 +150,7 @@ let state = {
         providerID: "openaiCodex",
         modelID: "gpt-6-luna",
         summaryEngine: "selectedModel",
+        generateSummariesAutomatically: true,
         chapterPreference: "preferShared",
     },
     activeTab: "timestamps",
@@ -2737,23 +2738,6 @@ function activeError(kind) {
     return kind === "timestamps" ? state.errors.timestamps : state.errors.summary;
 }
 
-function copiedAttribution(kind) {
-    if (kind === "transcript") {
-        return "";
-    }
-
-    if (isTimestampTab(kind) && state.timestampsSource === "youtubeChapters") {
-        return "Channel chapters.";
-    }
-    if (isTimestampTab(kind) && state.timestampsSource === "sharedChapters") {
-        return "Shared chapters.";
-    }
-
-    return isTimestampTab(kind)
-        ? "Timestamps created with Timestamps & Summaries for YT, a free Safari extension."
-        : "Summary created with Timestamps & Summaries for YT, a free Safari extension.";
-}
-
 function copyText(kind) {
     if (kind === "transcript") {
         return "";
@@ -2764,7 +2748,10 @@ function copyText(kind) {
         return "";
     }
 
-    return `${text}\n\n${copiedAttribution(kind)}`;
+    const attribution = isTimestampTab(kind)
+        ? "Timestamps created with Timestamps & Summaries for YT, a free Safari extension."
+        : "Summary created with Timestamps & Summaries for YT, a free Safari extension.";
+    return `${text}\n\n${attribution}`;
 }
 
 function hasCopyText(kind) {
@@ -3097,6 +3084,14 @@ function renderLoadingState(kind) {
 }
 
 function renderEmptyState(kind) {
+    if (kind === "summary" && state.settings.generateSummariesAutomatically === false) {
+        return `
+            <div class="surface state-surface">
+                <button class="soft-button" type="button" data-tab="summary">Generate summary</button>
+            </div>
+        `;
+    }
+
     return `
         <div class="surface state-surface">
             <div class="state-copy">${
@@ -4044,6 +4039,13 @@ async function maybeGenerateTimestamps() {
 }
 
 async function maybeGenerateSummary() {
+    if (!state.statusKnown) {
+        const videoKey = watchVideoKey();
+        if (!videoKey || !(await refreshStatus()) || videoKey !== watchVideoKey()) {
+            return;
+        }
+    }
+
     if (!canGenerateSummary() || state.summaryText) {
         return;
     }
@@ -4074,7 +4076,9 @@ async function maybeAutogenerateAnalysis() {
 
     const kinds = automaticGenerationKinds({
         canGenerateTimestamps: canGenerateTimestamps(),
-        canGenerateSummary: canGenerateSummary(),
+        canGenerateSummary: !state.statusChecking
+            && state.settings.generateSummariesAutomatically !== false
+            && canGenerateSummary(),
         timestampsText: state.timestampsText,
         summaryText: state.summaryText,
         timestampsBlocked: chapterSourceDecision(videoKey) !== "generated",
@@ -4724,8 +4728,8 @@ function stopNativePanelObserver() {
 async function handleForegroundRefresh() {
     if (isWatchPage()) {
         startNativePanelObserver();
-        await ensurePanel();
         refreshStatusInBackground();
+        await ensurePanel();
         return;
     }
 

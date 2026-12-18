@@ -157,7 +157,8 @@ Chapter source selection and chapter presentation are intentionally separate:
 - `Generate chapters from transcript` means the matching generated result does not exist yet and must be created with the selected provider.
 - `View generated chapters` means a matching generated result is already cached and switching does not start another provider request.
 - All sources use the same compact `Chapters` view, timestamp links, copy control, scrolling, and active-row highlight.
-- Imported rows and copied text carry `Channel chapters.` or `Shared chapters.` attribution. Generated rows use `Chapters generated with <model> in <time>.`
+- The panel identifies imported rows with `Channel chapters.` or `Shared chapters.` and generated rows with `Chapters generated with <model> in <time>.`
+- Copied chapters from every source end with `Timestamps created with Timestamps & Summaries for YT, a free Safari extension.`
 - The footer advances to the next available source in the Settings order, looping back after the last source.
 
 YouTube's chapter-like surface is treated first as a discovery signal and then as a data source. The extension does not hide that surface merely because a `Chapters` or `Key moments` label exists. It waits until one of these outcomes is stable:
@@ -269,7 +270,7 @@ The action is a semantic button styled as a small link. It is routed through the
 
 When Channel chapters win, `applyPreferredChapters()` sets the result source to `youtubeChapters`. When Shared chapters win, it uses `sharedChapters`. Both sources satisfy the Chapters tab and supply its attribution.
 
-Native chapter resolution never satisfies or suppresses Summary. If the configured summary engine is available, Summary starts independently and shares the video's transcript fetch with any other consumer. A late provider-status refresh can also start an unattempted Summary even when Chapters was already resolved or attempted.
+Summary can start independently of the chapter source and shares the video's transcript fetch with other consumers. When automatic summaries are enabled, a provider-status refresh can start a summary once the configured engine becomes available. In on-demand mode, the Summary tab starts generation when selected.
 
 The chapter source preference lives in shared app-group settings as `generation.chapterPreference`.
 
@@ -474,7 +475,7 @@ When changing this area, test:
 - video with creator-provided native chapters
 - video with automatic native chapters
 - video where automatic chapters are labeled `Key moments`
-- native/Key moments Chapters populate without provider timestamp generation while Summary still starts automatically from the shared transcript
+- native/Key moments Chapters populate without provider timestamp generation, and Summary uses the shared transcript when requested automatically or on demand
 - video without native chapters
 - video with `Timeline`, `Chapters`, and `Transcript`
 - video with `Chapters` and `Transcript` only

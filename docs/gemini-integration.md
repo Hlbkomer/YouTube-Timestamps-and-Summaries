@@ -1,6 +1,6 @@
 # Gemini integration
 
-This guide describes version 1.25/build 11. See [the workflow](generation-workflow.md) for chapter source selection, transcript retrieval, the shared prompt, parsing and caching.
+This guide describes version 1.26/build 12. See [the workflow](generation-workflow.md) for chapter source selection, transcript retrieval, the shared prompt, parsing and caching.
 
 ## Connection and billing
 
@@ -18,7 +18,7 @@ Connection validation lists models and accepts a key that can see at least one G
 | Picker order | API model ID | Role | Thinking | Combined thinking/output ceiling |
 | --- | --- | --- | --- | ---: |
 | Gemini 4 Neon | `gemini-4-neon` | Optional | LOW | 65,536 tokens |
-| Gemini 4 Hydrogen | `gemini-4-hydrogen` | Default | LOW | 65,536 tokens |
+| Gemini Helium | `gemini-helium` | Default | LOW | 65,536 tokens |
 | Gemini Flash (latest) | `gemini-flash-latest` | Optional alias | LOW | 16,384 tokens |
 
 Ordering follows the curated descending cost order. Valid saved choices remain authoritative; unsupported settings use generic provider-default validation. There are no model/version migrations or retired-ID replacement mappings.
@@ -43,7 +43,7 @@ Diagnostics retain elapsed time, selected/returned model, available token usage,
 
 ## Validation and history
 
-Mocked Gemini checks cover model discovery during key setup, each built-in model's request shape, the shared chapter prompt, unknown duration, output/version labels, visible parsing errors and credential preservation. Results are in the [1.25 release record](release-1.25-readiness.md).
+Mocked Gemini checks cover model discovery during key setup, each built-in model's request shape, the shared chapter prompt, unknown duration, output/version labels, visible parsing errors and credential preservation. Results are in the [1.26 release record](release-1.26-readiness.md).
 
 Earlier model choices, smoke tests, pricing snapshots and superseded validators are preserved in [the Gemini history](history/gemini-integration-history.md). They do not describe current defaults or parsing.
 

@@ -2,7 +2,7 @@
 
 This project can be distributed outside the Mac App Store as a signed and notarized macOS app.
 
-The current release is **1.25 (build 11)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.25-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
+The current release is **1.26 (build 12)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.26-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
 
 The same sandboxed build is used for Developer ID and App Store distribution. Optional Grok access uses an explicit browser OAuth sign-in; it does not bundle or register a helper.
 
@@ -119,7 +119,7 @@ When notarization is enabled, a successful script exit guarantees that the ticke
 After a tested candidate is approved, committed, verified and its tag is pushed, publish it with the matching public title and prepared notes. When the candidate updates website version links, publish the matching package before pushing the main-branch website changes. For example:
 
 ```bash
-VERSION="1.25"
+VERSION="1.26"
 gh release create "v$VERSION" \
   build/release/artifacts/Timestamps-and-Summaries-for-YT.zip \
   --title "$VERSION" \
@@ -159,7 +159,8 @@ Before attaching a release build:
 - confirm disconnected providers are disabled in the provider picker and their status labels remain concise
 - confirm the Safari toolbar popup contains only Settings
 - confirm YouTube creator chapters and automatic Key moments use the compact Chapters view and show YouTube attribution
-- on a video with native chapters and an available transcript, confirm Summary starts automatically even though provider timestamp generation is skipped
+- on a video with native chapters and a transcript, confirm Summary starts with **Generate automatically** enabled and waits for selection with the switch off
+- confirm copied Channel, Shared and Generated chapters end with the same app attribution
 - confirm all three companion-app chapter settings set the default source and the Chapters footer cycles through available sources in the same order, including cached generated chapters
 - confirm chapter generation starts with an available transcript and unknown video duration, and rejects out-of-range timestamps when duration is known
 - confirm Chapters, Summary, and Transcript keep correct content, pressed state, and inactive color through repeated tab switching; Timeline stays hidden
