@@ -317,3 +317,48 @@ test("a completed transcript miss is terminal for fallback placement until retri
     orchestrator.forget("video");
     assert.equal(orchestrator.status("video"), "unknown");
 });
+
+test("passive transcript refresh stops after a miss and respects on-demand summaries", async () => {
+    const transcriptCache = new Map();
+    const transcriptRequestCache = new Map();
+    const state = {
+        settings: { generateSummariesAutomatically: false },
+        timestampsSource: "youtubeChapters",
+        timestampsText: "00:00 Intro",
+        summaryText: "",
+    };
+    const videoKey = "test-video";
+    const attempts = [];
+    let panelRefreshes = 0;
+    const transcriptOrchestrator = createTranscriptOrchestrator({
+        completedCache: transcriptCache,
+        requestCache: transcriptRequestCache,
+        resolveTranscript: async (_videoKey, _kind, { allowNativePanelOpen }) => {
+            attempts.push(allowNativePanelOpen);
+            return allowNativePanelOpen ? { text: "Transcript found" } : null;
+        },
+    });
+    const context = vm.createContext({
+        state, transcriptOrchestrator, transcriptCache, transcriptRequestCache,
+        currentVideoKey: videoKey,
+        getVideoKey: () => videoKey,
+        document: { hidden: false },
+        canGenerateSummary: () => true,
+        scheduleNativePanelRefresh: () => { panelRefreshes += 1; },
+        syncNativeHeaderCopyButton() {},
+    });
+    vm.runInContext(contentSource.slice(
+        contentSource.indexOf("function needsTranscriptForTimestamps("),
+        contentSource.indexOf("function prefetchTranscriptForCopy("),
+    ), context);
+
+    assert.equal(context.prefetchTranscript(), null);
+    state.settings.generateSummariesAutomatically = true;
+    assert.equal(await context.prefetchTranscript(), null);
+    assert.equal(context.prefetchTranscript(), null);
+    assert.equal(panelRefreshes, 1);
+
+    const transcript = await transcriptOrchestrator.get(videoKey, "summary");
+    assert.equal(transcript.text, "Transcript found");
+    assert.deepEqual(attempts, [false, true]);
+});

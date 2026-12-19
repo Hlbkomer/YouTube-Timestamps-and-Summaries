@@ -235,8 +235,7 @@ final class GrokGenerationService {
             throw GrokGenerationError.invalidResponse("Grok returned an invalid network response.")
         }
 
-        var output = ""
-        var fallbackOutput = ""
+        var streamText = ProviderStreamText()
         var errorBody = ""
         var firstOutputAt: Date?
         var responseMetrics = XAIResponseMetrics()
@@ -275,20 +274,20 @@ final class GrokGenerationService {
                 if firstOutputAt == nil, delta.contains(where: { !$0.isWhitespace }) {
                     firstOutputAt = Date()
                 }
-                output += delta
+                streamText.deltas += delta
             } else if eventType == "response.output_item.done", let item = event["item"] as? [String: Any] {
                 let itemText = Self.outputText(from: item)
                 if firstOutputAt == nil, !itemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     firstOutputAt = Date()
                 }
-                fallbackOutput += itemText
+                streamText.completedItems += itemText
             } else if eventType == "response.completed", let response = event["response"] as? [String: Any] {
                 receivedTerminalEvent = true
                 let responseText = Self.outputText(fromResponse: response)
                 if firstOutputAt == nil, !responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     firstOutputAt = Date()
                 }
-                fallbackOutput += responseText
+                streamText.completedResponse = responseText
                 reportedModel = response["model"] as? String
                 responseMetrics = XAIResponseMetrics.parse(response)
             } else if eventType == "response.failed" || eventType == "response.incomplete" {
@@ -297,8 +296,10 @@ final class GrokGenerationService {
         }
 
         if httpResponse.statusCode == 401 {
-            authService.signOut()
-            throw GrokGenerationError.notConnected("Grok sign-in expired. Open the companion app and sign in again.")
+            if authService.signOut(ifUsing: accessToken) {
+                throw GrokGenerationError.notConnected("Grok sign-in expired. Open the companion app and sign in again.")
+            }
+            throw GrokGenerationError.requestFailed("Grok could not authorize this request. Try again.")
         }
         if httpResponse.statusCode != 200 {
             throw GrokGenerationError.requestFailed(errorMessage(from: errorBody) ?? "Grok request failed with status \(httpResponse.statusCode).")
@@ -309,8 +310,7 @@ final class GrokGenerationService {
             )
         }
 
-        let streamed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = streamed.isEmpty ? fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines) : streamed
+        let text = streamText.text
         guard !text.isEmpty else {
             throw GrokGenerationError.invalidResponse(emptyResponseMessage)
         }

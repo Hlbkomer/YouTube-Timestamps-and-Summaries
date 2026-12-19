@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const pageControls = require("../../YouTube Timestamps and Summaries Extension/Resources/page-controls.js");
 
 const { createNativePanelController, createPanelCloseLifecycle } = require(
     "../../YouTube Timestamps and Summaries Extension/Resources/native-panel.js",
@@ -649,14 +650,8 @@ test("native synchronization avoids unconditional control rewrites", () => {
         __dirname,
         "../../YouTube Timestamps and Summaries Extension/Resources/native-panel.js",
     ), "utf8");
-    const contentSource = fs.readFileSync(path.resolve(
-        __dirname,
-        "../../YouTube Timestamps and Summaries Extension/Resources/content.js",
-    ), "utf8");
-
     assert.match(nativePanelSource, /function setTextContentIfChanged\(/);
     assert.match(nativePanelSource, /button\.dataset\.ytsCopyIconState !== iconState/);
-    assert.match(contentSource, /isExtensionOwnedNativeControlNode\(record\.target\)/);
 });
 
 test("inactive native chips use one YouTube background layer", () => {
@@ -710,10 +705,66 @@ test("SPA tab injection is not blocked by transcript or generation startup", () 
         /async function reconcilePanel\(\)[\s\S]{0,2600}await maybeAutogenerateAnalysis\(\)/,
     );
     assert.match(contentSource, /removePanel\(\{ preserveNativeControls: true \}\)/);
-    assert.match(
-        contentSource,
-        /new MutationObserver\(\(records\) => \{[\s\S]{0,500}nativePanel\.syncTabs\(\);[\s\S]{0,180}scheduleNativePanelRefresh\(\);/,
-    );
+});
+
+test("native panel mutations coalesce before reconciliation without observing the sidebar's own writes", () => {
+    const source = fs.readFileSync(path.resolve(
+        __dirname,
+        "../../YouTube Timestamps and Summaries Extension/Resources/content.js",
+    ), "utf8");
+    const panelSelector = "ytd-engagement-panel-section-list-renderer";
+    const frames = [];
+    const panel = {
+        matches: (selector) => selector === panelSelector,
+        closest: (selector) => selector === panelSelector ? panel : null,
+    };
+    const header = { closest: (selector) => selector === panelSelector ? panel : null };
+    const site = { querySelector: (selector) => selector === panelSelector ? panel : null };
+    const nativeChip = {};
+    const extensionControl = { matches: (selector) => selector.includes("[data-yts-native-header-action]") };
+    const childList = (target, addedNodes = [], removedNodes = []) => ({
+        type: "childList", target, addedNodes, removedNodes,
+    });
+    let deliver;
+    let reconciliations = 0;
+    const context = vm.createContext({
+        nativePanelObserver: null,
+        nativePanelRefreshFrame: null,
+        panelHost: null,
+        document: { documentElement: site },
+        navigationTransition: { shouldHoldUI: () => false },
+        isWatchPage: () => true,
+        YouTubeTimestampsPageControls: pageControls,
+        MutationObserver: class {
+            constructor(callback) { deliver = callback; }
+            observe() {}
+        },
+        requestAnimationFrame: (callback) => frames.push(callback),
+        nativePanel: { syncTabs: () => assert.fail("mutation delivery must not write to the DOM") },
+        ensurePanel() {
+            reconciliations += 1;
+            deliver([childList(header, [extensionControl])]);
+        },
+    });
+    vm.runInContext(source.slice(
+        source.indexOf("function isExtensionPanelMutationNode("),
+        source.indexOf("function stopNativePanelObserver("),
+    ), context);
+    context.startNativePanelObserver();
+
+    deliver([childList(site, [{}]), childList(header, [extensionControl])]);
+    assert.equal(frames.length, 0);
+
+    deliver([childList(header, [nativeChip, extensionControl])]);
+    deliver([{ type: "attributes", target: panel }]);
+    assert.equal(reconciliations, 0);
+    assert.equal(frames.length, 1);
+    frames.shift()();
+    assert.equal(reconciliations, 1);
+    assert.equal(frames.length, 0);
+
+    deliver([childList(site, [], [panel])]);
+    assert.equal(frames.length, 1);
 });
 
 test("Timeline stays hidden across native tab replacements and restores on cleanup", () => {
@@ -733,6 +784,7 @@ test("Timeline stays hidden across native tab replacements and restores on clean
     const allContainers = tabs.map((tab) => tab.container);
     const row = {
         querySelectorAll: () => tabs,
+        contains: (element) => tabs.some((tab) => tab.container === element),
     };
     const document = {
         querySelectorAll: (selector) => selector === `[${hiddenAttribute}]`
@@ -748,6 +800,8 @@ test("Timeline stays hidden across native tab replacements and restores on clean
             allContainers.push(tabs[1].container);
         }
         controller.syncNativeOwnedTabVisibility({ tabList: row });
+        controller.cleanupTabs(row);
+        assert.equal(tabs[1].container.style.display, "none");
         controller.syncNativeOwnedTabVisibility({ tabList: row });
         assert.equal(tabs[1].container.style.display, "none");
         assert.equal(tabs[1].container.hasAttribute(hiddenAttribute), true);

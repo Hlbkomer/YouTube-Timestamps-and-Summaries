@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.27 (2026-12-20)
+
+- Fix a Safari freeze caused by repeated sidebar updates during YouTube page changes. Avoid duplicate full navigations to the same video from the feed.
+- Stop automatic transcript lookups from repeating after a miss. Respect the on-demand Summary setting during passive prefetch.
+- Reconnect to an in-progress generation job when retrying after a lost response in the same tab.
+- Preserve newer ChatGPT and Grok sign-ins when an older generation request fails authentication. Avoid duplicated output when both provider completion events include the final text.
+
 ## v1.26: 2026-12-18
 
 - Add **Generate automatically** next to the Summary model picker. Turn it off to generate summaries on demand from the Summary tab.

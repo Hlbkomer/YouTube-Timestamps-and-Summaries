@@ -19,7 +19,7 @@ final class XAIAuthService {
         try await tokenSession.accessToken()
     }
 
-    func signOut() {
-        tokenSession.signOut()
+    func signOut(ifUsing accessToken: String) -> Bool {
+        tokenSession.signOut(ifUsing: accessToken)
     }
 }

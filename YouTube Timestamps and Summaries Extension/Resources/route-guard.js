@@ -4,7 +4,7 @@ const {
 } = globalThis.YouTubeTimestampsHelpers;
 const VIDEO_URL_CHECK_INTERVAL_MS = 250;
 let lastObservedURL = window.location.href;
-let videoReloadRequested = false;
+let fullNavigationURL = "";
 
 // This lightweight guard is the only script that should run on non-video
 // YouTube pages. It turns watch/live SPA navigations into full navigations so
@@ -19,15 +19,18 @@ function hasModifierKey(event) {
 }
 
 function navigate(url) {
-    window.location.assign(new URL(url, window.location.origin).toString());
+    const destination = new URL(url, window.location.origin).href;
+    window.location.assign(destination);
+    fullNavigationURL = destination;
 }
 
 function reloadCurrentVideoPage() {
-    if (videoReloadRequested || !isVideoURL(window.location.href)) {
+    const currentURL = window.location.href;
+    if (currentURL === fullNavigationURL || !isVideoURL(currentURL)) {
         return false;
     }
 
-    videoReloadRequested = true;
+    fullNavigationURL = currentURL;
     window.location.reload();
     return true;
 }
@@ -88,8 +91,9 @@ document.addEventListener("keydown", (event) => {
 }, true);
 
 document.addEventListener("yt-navigate-start", (event) => {
-    const nextURL = getNavigationURL(event);
-    if (!isVideoURL(nextURL)) {
+    const nextURL = getNavigationURL(event, window.location.origin);
+    // The click may already have handed this destination to Safari.
+    if (nextURL === fullNavigationURL || !isVideoURL(nextURL)) {
         return;
     }
 
@@ -102,6 +106,13 @@ document.addEventListener("yt-navigate-finish", () => {
 
 window.addEventListener("popstate", () => {
     reloadCurrentVideoPage();
+});
+
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+        fullNavigationURL = "";
+        lastObservedURL = window.location.href;
+    }
 });
 
 window.setInterval(checkForVideoURLChange, VIDEO_URL_CHECK_INTERVAL_MS);

@@ -215,8 +215,8 @@ The follow-up reconciliation delays are bounded to 100 ms, 300 ms, 700 ms, 1.5 s
 Tab-row synchronization uses a fast path:
 
 - watch-to-watch reset removes the old result host but preserves injected Chapters/Summary controls and the header action until YouTube replaces that native chrome
-- when the scoped observer sees a replacement engagement-panel row, it calls `nativePanel.syncTabs()` synchronously in the observer callback
-- host placement, content rendering, and sizing follow on the scheduled animation frame
+- engagement-panel mutations queue one animation frame for tab synchronization, host placement, content rendering, and sizing
+- the observer callback only schedules reconciliation. Synchronous DOM writes can trigger more mutation callbacks before Safari processes input or paints
 - `maybeAutogenerateAnalysis()` is started through `autogenerateAnalysisInBackground()` and is never awaited inside `reconcilePanel()`
 - automatic attempts are tracked independently for Chapters and Summary; resolving or attempting one kind cannot mark the other kind complete
 - generation failures are logged by that background wrapper without holding or rejecting the DOM reconciliation lock
@@ -229,7 +229,8 @@ The extension uses a scoped `MutationObserver` for engagement-panel changes inst
 
 The observer must not react to extension-owned mutations. Earlier synchronization unconditionally rewrote injected tab text and the copy-button SVG; the observer saw those changes, scheduled another reconciliation, and created a frame-by-frame feedback loop that made clicks unreliable. The current invariants are:
 
-- records whose target is inside an extension-owned native tab or header action are ignored
+- records within extension controls or containing only added or removed extension controls are ignored
+- native chip recognition uses DOM text and accessibility labels without a layout-dependent text read
 - tab text and ARIA values are written only when the value changed
 - the copy SVG is replaced only when its `copy`/`copied` visual state changes
 - native tab visibility is changed only when the desired hidden state changes

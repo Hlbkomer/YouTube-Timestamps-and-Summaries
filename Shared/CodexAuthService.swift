@@ -165,6 +165,12 @@ final class CodexAuthService {
         defaults.removeObject(forKey: Keys.updatedAt)
     }
 
+    func signOut(ifUsing accessToken: String) -> Bool {
+        guard (try? credentialStore.string(for: Keys.accessToken)) == accessToken else { return false }
+        signOut()
+        return true
+    }
+
     func accessToken() async throws -> String {
         try await tokens(refresh: true).accessToken
     }

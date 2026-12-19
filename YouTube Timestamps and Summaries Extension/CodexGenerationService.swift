@@ -64,6 +64,7 @@ final class CodexGenerationService {
             return ["ok": false, "error": "The selected ChatGPT model is unavailable. Choose a model in Settings."]
         }
         let languageContext = LanguageContext(code: languageCode, label: languageLabel)
+        var requestAccessToken: String?
 
         do {
             guard !transcriptText.isEmpty else {
@@ -71,6 +72,7 @@ final class CodexGenerationService {
             }
 
             let accessToken = try await authService.accessToken()
+            requestAccessToken = accessToken
             logger.log("Starting Codex timestamp generation. model=\(safeModel, privacy: .public) transcriptLength=\(transcriptText.count, privacy: .public)")
             let response = try await requestTimestamps(
                 transcript: transcriptText,
@@ -100,7 +102,9 @@ final class CodexGenerationService {
             ]
         } catch {
             let rawMessage = error.localizedDescription.isEmpty ? String(describing: error) : error.localizedDescription
-            let message = error is ProviderTimestampError ? rawMessage : userFacingErrorMessage(rawMessage)
+            let message = error is ProviderTimestampError
+                ? rawMessage
+                : userFacingErrorMessage(rawMessage, requestAccessToken: requestAccessToken)
             logger.error("Codex timestamp generation failed. model=\(safeModel, privacy: .public) message=\(message, privacy: .private(mask: .hash))")
             return [
                 "ok": false,
@@ -132,6 +136,7 @@ final class CodexGenerationService {
             return ["ok": false, "error": "The selected ChatGPT model is unavailable. Choose a model in Settings."]
         }
         let languageContext = LanguageContext(code: languageCode, label: languageLabel)
+        var requestAccessToken: String?
 
         do {
             guard !transcriptText.isEmpty else {
@@ -139,6 +144,7 @@ final class CodexGenerationService {
             }
 
             let accessToken = try await authService.accessToken()
+            requestAccessToken = accessToken
             let summaryRequest = ProviderSummaryPromptBuilder.makeRequest(
                 version: summaryPromptVersion,
                 transcript: transcriptText,
@@ -177,7 +183,7 @@ final class CodexGenerationService {
             ]
         } catch {
             let rawMessage = error.localizedDescription.isEmpty ? String(describing: error) : error.localizedDescription
-            let message = userFacingErrorMessage(rawMessage)
+            let message = userFacingErrorMessage(rawMessage, requestAccessToken: requestAccessToken)
             logger.error("Codex summary generation failed. model=\(safeModel, privacy: .public) message=\(message, privacy: .private(mask: .hash))")
             return [
                 "ok": false,
@@ -212,12 +218,14 @@ final class CodexGenerationService {
         )
     }
 
-    private func userFacingErrorMessage(_ message: String) -> String {
+    private func userFacingErrorMessage(_ message: String, requestAccessToken: String?) -> String {
         guard isAuthenticationInvalidationMessage(message) else {
             return message
         }
 
-        authService.signOut()
+        if let requestAccessToken, !authService.signOut(ifUsing: requestAccessToken) {
+            return "ChatGPT could not authorize this request. Try again."
+        }
         return "ChatGPT sign-in expired. Open the companion app and sign in again."
     }
 
@@ -280,8 +288,7 @@ final class CodexGenerationService {
             throw CodexGenerationError.invalidResponse("ChatGPT returned an invalid network response.")
         }
 
-        var output = ""
-        var fallbackOutput = ""
+        var streamText = ProviderStreamText()
         var errorBody = ""
         var receivedTerminalEvent = false
         var diagnostics: [String: Any] = [:]
@@ -321,12 +328,12 @@ final class CodexGenerationService {
 
             let eventType = event["type"] as? String ?? ""
             if eventType.contains("output_text.delta"), let delta = event["delta"] as? String {
-                output += delta
+                streamText.deltas += delta
             } else if eventType == "response.output_item.done", let item = event["item"] as? [String: Any] {
-                fallbackOutput += outputText(from: item)
+                streamText.completedItems += outputText(from: item)
             } else if eventType == "response.completed", let response = event["response"] as? [String: Any] {
                 receivedTerminalEvent = true
-                fallbackOutput += outputText(fromResponse: response)
+                streamText.completedResponse = outputText(fromResponse: response)
                 if let reportedModel = response["model"] as? String, !reportedModel.isEmpty {
                     diagnostics["providerModel"] = reportedModel
                 }
@@ -345,8 +352,7 @@ final class CodexGenerationService {
             )
         }
 
-        let streamed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = streamed.isEmpty ? fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines) : streamed
+        let text = streamText.text
         guard !text.isEmpty else {
             throw CodexGenerationError.generationFailed(emptyResponseMessage)
         }

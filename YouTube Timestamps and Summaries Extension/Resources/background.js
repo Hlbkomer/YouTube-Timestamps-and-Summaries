@@ -1,8 +1,7 @@
 // Safari ignores this identifier and routes native messages to the containing app,
 // but using the actual app bundle ID keeps the intent clear when reading the code.
 const NATIVE_APP_ID = "Matuko.YouTube-Timestamps-and-Summaries";
-const MIN_NATIVE_TIMEOUT_MS = 6 * 60 * 1000;
-const MAX_NATIVE_TIMEOUT_MS = 20 * 60 * 1000;
+const NATIVE_TIMEOUT_MS = 6 * 60 * 1000;
 const JOB_RETENTION_MS = 30 * 60 * 1000;
 const JOB_MESSAGE_LIMIT = 80;
 const jobs = new Map();
@@ -32,16 +31,6 @@ async function withTimeout(promise, timeoutMs, timeoutMessage) {
     }
 }
 
-function boundedTimeout(timeoutMs) {
-    const requestedTimeoutMs = Number(timeoutMs);
-
-    if (!Number.isFinite(requestedTimeoutMs)) {
-        return MIN_NATIVE_TIMEOUT_MS;
-    }
-
-    return Math.min(MAX_NATIVE_TIMEOUT_MS, Math.max(MIN_NATIVE_TIMEOUT_MS, requestedTimeoutMs));
-}
-
 function now() {
     return Date.now();
 }
@@ -68,16 +57,19 @@ async function copyTextToClipboard(text) {
     }
 }
 
-async function sendNative(action, payload = {}, timeoutMs = MIN_NATIVE_TIMEOUT_MS) {
+async function sendNative(action, payload = {}, { waitForCompletion = false } = {}) {
     const startedAt = Date.now();
-    const nativeTimeoutMs = boundedTimeout(timeoutMs);
     debugLog(`Sending native message: ${action}`, payload);
 
     try {
-        const response = await withTimeout(browser.runtime.sendNativeMessage(NATIVE_APP_ID, {
+        const request = browser.runtime.sendNativeMessage(NATIVE_APP_ID, {
             action,
             ...payload,
-        }), nativeTimeoutMs, `Timed out waiting for the native app after ${Math.round(nativeTimeoutMs / 1000)} seconds.`);
+        });
+        // Generation jobs keep tracking the native call after a sidebar poll times out.
+        const response = waitForCompletion ? await request : await withTimeout(
+            request, NATIVE_TIMEOUT_MS, `Timed out waiting for the native app after ${NATIVE_TIMEOUT_MS / 1000} seconds.`
+        );
 
         if (!response || typeof response !== "object") {
             debugLog(`Native message returned no usable payload for ${action}`);
@@ -269,7 +261,7 @@ function selectedProviderAction(providerID, kind) {
         : "generateCodexSummary";
 }
 
-async function generateSelectedProviderTimestamps(job, transcriptText, nativeTimeoutMs, metadata, settings) {
+async function generateSelectedProviderTimestamps(job, transcriptText, metadata, settings) {
     const { providerID, modelID } = settings;
     job.engineLabel = settings.modelLabel || modelID;
     const duration = Number(metadata.durationSeconds);
@@ -280,10 +272,10 @@ async function generateSelectedProviderTimestamps(job, transcriptText, nativeTim
         languageCode: metadata.languageCode || "",
         languageLabel: metadata.languageLabel || "",
         durationSeconds: Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : 0,
-    }, nativeTimeoutMs);
+    }, { waitForCompletion: true });
 }
 
-async function generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, metadata, settings) {
+async function generateConfiguredSummary(job, transcriptText, metadata, settings) {
     const { providerID, summaryModelID, summaryEngine } = settings;
     job.engineLabel = settings.summaryModelLabel || settings.summaryEngineLabel || summaryModelID;
 
@@ -298,7 +290,7 @@ async function generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, m
             videoDescription: metadata.videoDescription || "",
             durationSeconds: diagnosticInteger(metadata.durationSeconds) || 0,
             captionKind: metadata.trackKind || "",
-        }, nativeTimeoutMs);
+        }, { waitForCompletion: true });
     }
 
     return await sendNative("generateContent", {
@@ -306,18 +298,25 @@ async function generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, m
         transcript: transcriptText,
         languageCode: metadata.languageCode || "",
         languageLabel: metadata.languageLabel || "",
-    }, nativeTimeoutMs);
+    }, { waitForCompletion: true });
 }
 
-function startGenerateJob(kind, transcript = "", timeoutMs = MIN_NATIVE_TIMEOUT_MS, metadata = {}, expectedSettings) {
+function startGenerateJob(kind, transcript = "", metadata = {}, expectedSettings, generationKey = "") {
     pruneJobs();
+    if (generationKey) {
+        for (const job of jobs.values()) {
+            if (job.generationKey === generationKey && job.status === "running") {
+                return jobResponse(job);
+            }
+        }
+    }
     const transcriptText = typeof transcript === "string" ? transcript.trim() : "";
-    const nativeTimeoutMs = boundedTimeout(timeoutMs);
     const label = generationLabel(kind);
 
     const job = {
         id: createJobID(),
         kind,
+        generationKey,
         status: "running",
         startedAt: Date.now(),
         finishedAt: 0,
@@ -338,9 +337,9 @@ function startGenerateJob(kind, transcript = "", timeoutMs = MIN_NATIVE_TIMEOUT_
             if (error) {
                 response = { ok: false, error };
             } else if (kind === "selectedProviderTimestamps") {
-                response = await generateSelectedProviderTimestamps(job, transcriptText, nativeTimeoutMs, metadata, status.settings);
+                response = await generateSelectedProviderTimestamps(job, transcriptText, metadata, status.settings);
             } else {
-                response = await generateConfiguredSummary(job, transcriptText, nativeTimeoutMs, metadata, status.settings);
+                response = await generateConfiguredSummary(job, transcriptText, metadata, status.settings);
             }
         } else {
             response = {
@@ -400,15 +399,7 @@ function startGenerateJob(kind, transcript = "", timeoutMs = MIN_NATIVE_TIMEOUT_
         job.finishedAt = Date.now();
     });
 
-    return {
-        ok: true,
-        jobId: job.id,
-        debug: {
-            layer: "background",
-            kind,
-            messages: job.messages.join("\n"),
-        },
-    };
+    return jobResponse(job);
 }
 
 function getGenerateJob(jobID) {
@@ -428,7 +419,7 @@ function getGenerateJob(jobID) {
     return jobResponse(job);
 }
 
-browser.runtime.onMessage.addListener(async (message) => {
+browser.runtime.onMessage.addListener(async (message, sender) => {
     if (!message?.type) {
         return null;
     }
@@ -455,11 +446,16 @@ browser.runtime.onMessage.addListener(async (message) => {
     case "ai:copyText":
         return await copyTextToClipboard(message.text);
 
-    case "ai:startGenerate":
+    case "ai:startGenerate": {
         if (!message.expectedSettings) {
             return { ok: false, error: "Reload this YouTube tab to use the updated extension." };
         }
-        return startGenerateJob(message.kind, message.transcript, message.timeoutMs, message.transcriptMetadata || {}, message.expectedSettings);
+        const tabID = sender?.tab?.id;
+        const generationKey = Number.isInteger(tabID) && typeof message.generationKey === "string" && message.generationKey
+            ? `${tabID}:${message.generationKey}`
+            : "";
+        return startGenerateJob(message.kind, message.transcript, message.transcriptMetadata || {}, message.expectedSettings, generationKey);
+    }
 
     case "ai:getGenerateJob":
         return getGenerateJob(message.jobId);

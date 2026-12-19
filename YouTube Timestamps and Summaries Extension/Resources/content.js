@@ -71,6 +71,7 @@ const STATUS_REQUEST_TIMEOUT_MS = 20000;
 const STATUS_REQUEST_MAX_ATTEMPTS = 3;
 const STATUS_REQUEST_RETRY_DELAY_MS = 1000;
 const PENDING_GENERATION_START_GRACE_MS = 30000;
+const PENDING_GENERATION_JOB_RETENTION_MS = 30 * 60 * 1000;
 const VIDEO_SESSION_CACHE_LIMIT = 8;
 const TRANSCRIPT_TRACK_WAIT_ATTEMPTS = 16;
 const CAPTION_REQUEST_TIMEOUT_MS = 5000;
@@ -245,7 +246,11 @@ const nativePanel = globalThis.YouTubeTimestampsNativePanel.createNativePanelCon
     getPanelHost: () => panelHost,
     querySelectorAllSafe,
     normalizeText: normalizeTranscriptText,
-    visibleText,
+    visibleText: (element) => normalizeTranscriptText([
+        element?.textContent,
+        element?.getAttribute?.("aria-label"),
+        element?.getAttribute?.("title"),
+    ].filter(Boolean).join(" ")),
     buttonLabel,
     copyButtonLabel,
     copyIcon,
@@ -643,7 +648,7 @@ function rememberPendingGenerationJob(key, jobId, timeoutMs) {
     writePendingGeneration(key, {
         jobId,
         createdAt: Date.now(),
-        deadline: Date.now() + timeoutMs,
+        deadline: Date.now() + PENDING_GENERATION_JOB_RETENTION_MS,
         timeoutMs,
     });
 }
@@ -2323,7 +2328,9 @@ function needsTranscriptForTimestamps() {
 }
 
 function needsTranscriptForSummary() {
-    return canGenerateSummary() && !state.summaryText;
+    return state.settings.generateSummariesAutomatically !== false
+        && canGenerateSummary()
+        && !state.summaryText;
 }
 
 function preferredTranscriptDebugKind() {
@@ -2355,7 +2362,10 @@ function prefetchTranscript(videoKey = watchVideoKey(), {
         return null;
     }
 
-    if (!force && !shouldPrefetchTranscriptForGeneration()) {
+    if (!force && (
+        !shouldPrefetchTranscriptForGeneration()
+        || transcriptOrchestrator.status(videoKey) === "unavailable"
+    )) {
         return null;
     }
 
@@ -4298,10 +4308,10 @@ async function generate(kind) {
         const startResponse = await sendMessageWithTimeout({
             type: "ai:startGenerate",
             kind: requestKind,
+            generationKey: cacheKey,
             transcript: requestTranscript,
             transcriptMetadata,
             expectedSettings: selection,
-            timeoutMs: generationTimeoutMs,
         }, 20000).catch((error) => {
             logDebug(kind, "generation start request failed", error);
             return {
@@ -4362,6 +4372,9 @@ async function generate(kind) {
     }
 
     state.isLoading[kind] = false;
+    if (!response?.jobUnconfirmed) {
+        clearPendingGeneration(cacheKey, jobID);
+    }
 
     if (cacheKey !== generationResultCacheKey(videoKey, kind)) {
         if (response?.ok && (kind === "summary" || parseTimestamps(response.text).length > 0)) {
@@ -4370,13 +4383,11 @@ async function generate(kind) {
                 durationMs: Date.now() - generationStartedAt,
             });
         }
-        clearPendingGeneration(cacheKey, jobID);
         render();
         return;
     }
 
     if (!response?.ok) {
-        clearPendingGeneration(cacheKey, jobID);
         const debugParts = [];
         if (response?.debug?.layer) {
             debugParts.push(`layer: ${response.debug.layer}`);
@@ -4399,7 +4410,7 @@ async function generate(kind) {
         state.errors[kind] = response?.error || "The extension did not receive a usable generation response.";
         if (kind === "timestamps" && response?.debug?.native?.invalidChapters === true) {
             state.generatedChaptersFailure = "invalid";
-        } else if (kind === "timestamps") {
+        } else if (kind === "timestamps" && !response?.jobUnconfirmed) {
             beginGeneratedChapterFallback(videoKey, kind);
         }
         render();
@@ -4414,7 +4425,6 @@ async function generate(kind) {
         if (!cachedResult.durationMs) {
             rememberGenerationDuration(kind, generationStartedAt);
         }
-        clearPendingGeneration(cacheKey, jobID);
         render();
         return;
     }
@@ -4424,13 +4434,11 @@ async function generate(kind) {
             rememberGenerationEngineLabel(kind, engineLabel);
         }
         rememberGenerationDuration(kind, generationStartedAt);
-        clearPendingGeneration(cacheKey, jobID);
         render();
         return;
     }
 
     if (!applyGenerationText(kind, response.text, { engineLabel })) {
-        clearPendingGeneration(cacheKey, jobID);
         state.errors[kind] = unavailableMessage(kind);
         if (kind === "timestamps") state.generatedChaptersFailure = "invalid";
         render();
@@ -4442,7 +4450,6 @@ async function generate(kind) {
         engineLabel: state.generationEngineLabels[kind] || engineLabel,
         durationMs: state.generationDurationsMs[kind],
     });
-    clearPendingGeneration(cacheKey, jobID);
     render();
     return;
 }
@@ -4643,37 +4650,28 @@ async function ensurePanel() {
     }
 }
 
-function nativePanelMutationNode(node) {
-    if (
-        !node
-        || node === panelHost
+function isExtensionPanelMutationNode(node) {
+    return node === panelHost
         || panelHost?.contains(node)
-        || globalThis.YouTubeTimestampsPageControls.isExtensionOwnedNativeControlNode(node)
-    ) {
-        return false;
-    }
-
-    const isElement = node.nodeType === Node.ELEMENT_NODE;
-    if (!isElement) {
-        return false;
-    }
-
-    return node.matches?.("ytd-engagement-panel-section-list-renderer")
-        || Boolean(node.closest?.("ytd-engagement-panel-section-list-renderer"))
-        || Boolean(node.querySelector?.("ytd-engagement-panel-section-list-renderer"));
+        || globalThis.YouTubeTimestampsPageControls.isExtensionOwnedNativeControlNode(node);
 }
 
 function nativePanelMutationAffectsMount(record) {
-    if (globalThis.YouTubeTimestampsPageControls.isExtensionOwnedNativeControlNode(record.target)) {
+    const target = record.target;
+    if (isExtensionPanelMutationNode(target)) {
         return false;
     }
 
-    if (nativePanelMutationNode(record.target)) {
-        return true;
+    const panelSelector = "ytd-engagement-panel-section-list-renderer";
+    const insidePanel = Boolean(target.closest?.(panelSelector));
+    if (record.type === "attributes") {
+        return insidePanel || Boolean(target.querySelector?.(panelSelector));
     }
 
-    return Array.from(record.addedNodes || []).some(nativePanelMutationNode)
-        || Array.from(record.removedNodes || []).some(nativePanelMutationNode);
+    return [...record.addedNodes, ...record.removedNodes].some((node) =>
+        !isExtensionPanelMutationNode(node)
+        && (insidePanel || node.matches?.(panelSelector) || node.querySelector?.(panelSelector))
+    );
 }
 
 function scheduleNativePanelRefresh() {
@@ -4697,14 +4695,12 @@ function startNativePanelObserver() {
     }
 
     nativePanelObserver = new MutationObserver((records) => {
-        if (navigationTransition.shouldHoldUI()) {
+        if (nativePanelRefreshFrame !== null || navigationTransition.shouldHoldUI()) {
             return;
         }
         if (records.some(nativePanelMutationAffectsMount)) {
-            // YouTube's Transcript/Timeline chips can appear before the rest
-            // of the new video shell. Inject our sibling chips immediately;
-            // placement/render reconciliation can follow on the next frame.
-            nativePanel.syncTabs();
+            // DOM writes during mutation delivery can queue another delivery
+            // before WebKit has a chance to paint or process input.
             scheduleNativePanelRefresh();
         }
     });

@@ -22,7 +22,10 @@ function chapterGenerationHarness({ player = {}, initialResponse = null, onPoll 
     const source = fs.readFileSync(path.resolve(__dirname, resources, "content.js"), "utf8");
     const messages = [];
     const fallbacks = [];
+    const polledJobs = [];
     const savedResults = new Map();
+    const session = new Map();
+    let clock = Date.now();
     const state = {
         generationMode: "selectedProvider", errors: {}, debug: {}, isLoading: {},
         generationDurationsMs: {}, generationEngineLabels: {}, generationIDs: { timestamps: 0, summary: 0 },
@@ -30,6 +33,12 @@ function chapterGenerationHarness({ player = {}, initialResponse = null, onPoll 
     };
     const context = vm.createContext({
         state,
+        Date: class extends Date { static now() { return clock; } },
+        window: { sessionStorage: {
+            getItem: (key) => session.get(key),
+            setItem: (key, value) => session.set(key, value),
+            removeItem: (key) => session.delete(key),
+        } },
         document: {
             querySelector: (selector) => {
                 if (player.ad && selector.includes(":not(.ad-showing)")) return null;
@@ -55,10 +64,6 @@ function chapterGenerationHarness({ player = {}, initialResponse = null, onPoll 
         providerVideoMetadata,
         logDebug: () => {},
         render: () => {},
-        readPendingGeneration: () => null,
-        rememberPendingGenerationStart: () => {},
-        rememberPendingGenerationJob: () => {},
-        clearPendingGeneration: () => {},
         rememberGeneratedText: (key, text, metadata) => savedResults.set(key, { text, ...metadata }),
         beginGeneratedChapterFallback: (videoKey, kind) => fallbacks.push([videoKey, kind]),
         refreshStatus: async () => {},
@@ -66,14 +71,22 @@ function chapterGenerationHarness({ player = {}, initialResponse = null, onPoll 
             messages.push(message);
             return { ok: true, jobId: "test-job" };
         },
-        pollGenerationJob: async () => onPoll ? onPoll(state) : { stale: true },
+        pollGenerationJob: async (_kind, _video, _generation, jobID) => {
+            polledJobs.push(jobID);
+            return onPoll ? onPoll(state) : { stale: true };
+        },
     });
     vm.runInContext([
+        ...source.match(/^const (?:PENDING_GENERATION_\w+|MIN_GENERATION_TIMEOUT_MS) = .*;$/gm),
         source.slice(source.indexOf("function playerResponseForVideo("), source.indexOf("function liveNativeChapters(")),
         source.slice(source.indexOf("function generationSelection("), source.indexOf("function videoGenerationCachePrefix(")),
+        source.slice(source.indexOf("function readPendingGeneration("), source.indexOf("function formatGenerationDuration(")),
         source.slice(source.indexOf("async function generate(kind)"), source.indexOf("function parseTimestamps(text)")),
     ].join("\n"), context);
-    return { messages, state, savedResults, fallbacks, generate: context.generate };
+    return {
+        messages, state, savedResults, fallbacks, polledJobs, generate: context.generate,
+        advanceClock: (milliseconds) => { clock += milliseconds; },
+    };
 }
 
 test("Chapters uses the matching initial duration while an ad holds the player", async () => {
@@ -153,6 +166,28 @@ test("provider failures allow fallback while invalid chapter rows stay visible a
         assert.equal(harness.state.errors.timestamps, error);
         assert.deepEqual(harness.fallbacks, invalidChapters ? [] : [["test-video", "timestamps"]]);
     }
+});
+
+test("a retry polls the same job after a timeout and starts a fresh job after a confirmed failure", async () => {
+    const responses = [
+        { ok: false, error: "Poll timed out", jobUnconfirmed: true },
+        { ok: false, error: "Provider failed" },
+        { stale: true },
+    ];
+    const harness = chapterGenerationHarness({ onPoll: () => responses.shift() });
+    await harness.generate("timestamps");
+    assert.equal(harness.state.errors.timestamps, "Poll timed out");
+    assert.deepEqual(harness.fallbacks, []);
+    assert.equal(harness.messages.length, 1);
+
+    harness.advanceClock(7 * 60 * 1000);
+    await harness.generate("timestamps");
+    assert.deepEqual(harness.polledJobs, ["test-job", "test-job"]);
+    assert.equal(harness.messages.length, 1);
+    assert.equal(harness.state.errors.timestamps, "Provider failed");
+
+    await harness.generate("timestamps");
+    assert.equal(harness.messages.length, 2);
 });
 
 test("native chapters never suppress an unattempted automatic summary", () => {
@@ -353,6 +388,7 @@ test("background polling gives up after repeated unanswered status polls", async
     const response = await poller.poll({ jobID: "job-dead", timeoutMs: 450000 });
 
     assert.equal(response.ok, false);
+    assert.equal(response.jobUnconfirmed, true);
     assert.equal(response.error, "Timed out after 20 seconds.");
     assert.equal(response.debug.layer, "content");
 });

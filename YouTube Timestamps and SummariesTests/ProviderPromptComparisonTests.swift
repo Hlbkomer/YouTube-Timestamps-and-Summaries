@@ -616,8 +616,7 @@ struct ProviderPromptComparisonTests {
             )
         }
 
-        var output = ""
-        var fallbackOutput = ""
+        var streamText = ProviderStreamText()
         var errorBody = ""
         var firstOutputAt: Date?
         var terminalResponse: [String: Any]?
@@ -653,7 +652,7 @@ struct ProviderPromptComparisonTests {
                    delta.contains(where: { !$0.isWhitespace }) {
                     firstOutputAt = Date()
                 }
-                output += delta
+                streamText.deltas += delta
             } else if eventType == "response.output_item.done",
                       let item = event["item"] as? [String: Any] {
                 let itemText = outputText(from: item)
@@ -661,7 +660,7 @@ struct ProviderPromptComparisonTests {
                    !itemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     firstOutputAt = Date()
                 }
-                fallbackOutput += itemText
+                streamText.completedItems += itemText
             } else if eventType == "response.completed",
                       let completedResponse = event["response"] as? [String: Any] {
                 receivedTerminalEvent = true
@@ -671,7 +670,7 @@ struct ProviderPromptComparisonTests {
                    !responseText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     firstOutputAt = Date()
                 }
-                fallbackOutput += responseText
+                streamText.completedResponse = responseText
             } else if eventType == "response.failed"
                         || eventType == "response.incomplete" {
                 throw ComparisonError.requestFailed(
@@ -693,9 +692,7 @@ struct ProviderPromptComparisonTests {
             )
         }
 
-        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = fallbackOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalText = text.isEmpty ? fallback : text
+        let finalText = streamText.text
         guard !finalText.isEmpty else {
             throw ComparisonError.invalidResponse(
                 "\(provider.rawValue) returned an empty summary."

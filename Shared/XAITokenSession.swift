@@ -155,6 +155,12 @@ final class XAITokenSession {
         defaults.removeObject(forKey: Keys.updatedAt)
     }
 
+    func signOut(ifUsing accessToken: String) -> Bool {
+        guard (try? credentialStore.string(for: Keys.accessToken)) == accessToken else { return false }
+        signOut()
+        return true
+    }
+
     func fetchDiscovery(requireAuthorizationEndpoint: Bool = false) async throws -> XAIDiscovery {
         let (data, response) = try await urlSession.data(from: Self.discoveryURL)
         guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {

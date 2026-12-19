@@ -11,6 +11,20 @@ import Testing
 @MainActor
 struct YouTube_Timestamps_and_SummariesTests {
 
+    @Test func providerStreamChoosesOneSourceOfText() {
+        var stream = ProviderStreamText()
+        stream.completedItems += " First"
+        stream.completedItems += " and second "
+        #expect(stream.text == "First and second")
+
+        stream.completedResponse = " First and second "
+        stream.deltas = "  "
+        #expect(stream.text == "First and second")
+
+        stream.deltas = " Streamed response "
+        #expect(stream.text == "Streamed response")
+    }
+
     @Test func codexRequestsUseAppIdentityAndStreamingHeaders() throws {
         var request = URLRequest(url: try #require(URL(string: "https://chatgpt.com/backend-api/codex/responses")))
         request.setValue("Bearer fake-test-token", forHTTPHeaderField: "Authorization")

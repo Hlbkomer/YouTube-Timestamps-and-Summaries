@@ -597,7 +597,7 @@
         }
 
         function cleanupTabs(activeTabList = null) {
-            restoreHiddenNativeOwnedTabs(activeTabList || doc);
+            restoreHiddenNativeOwnedTabs(activeTabList);
             for (const wrapper of doc.querySelectorAll(`[${NATIVE_PANEL_TAB_WRAPPER_ATTRIBUTE}]`)) {
                 if (activeTabList && activeTabList.contains(wrapper)) {
                     continue;
@@ -725,9 +725,11 @@
                 || null;
         }
 
-        function restoreHiddenNativeOwnedTabs(root = doc) {
-            for (const element of querySelectorAllSafe(root, `[${NATIVE_PANEL_NATIVE_TAB_HIDDEN_ATTRIBUTE}]`)) {
-                restoreHiddenNativeOwnedTab(element);
+        function restoreHiddenNativeOwnedTabs(activeTabList = null) {
+            for (const element of querySelectorAllSafe(doc, `[${NATIVE_PANEL_NATIVE_TAB_HIDDEN_ATTRIBUTE}]`)) {
+                if (!activeTabList?.contains(element)) {
+                    restoreHiddenNativeOwnedTab(element);
+                }
             }
         }
 

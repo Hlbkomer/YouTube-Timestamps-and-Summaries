@@ -1,6 +1,6 @@
 # Documentation
 
-GitHub version **1.26/build 12**. Package, download and website verification are tracked in [the release record](release-1.26-readiness.md). App Store distribution is separate.
+GitHub version **1.27/build 13**. Package, download and website verification are tracked in [the release record](release-1.27-readiness.md). App Store distribution is separate.
 
 ## Current implementation
 
@@ -21,9 +21,9 @@ GitHub version **1.26/build 12**. Package, download and website verification are
 
 ## Release preparation
 
-- [1.26 release record](release-1.26-readiness.md), [GitHub notes](github-release-1.26.md), [cumulative App Store What's New](app-store-whats-new-1.26.txt).
+- [1.27 release record](release-1.27-readiness.md), [GitHub notes](github-release-1.27.md), [cumulative App Store What's New](app-store-whats-new-1.27.txt).
 - [Changelog](../CHANGELOG.md), [release procedure](../RELEASING.md), [App Store preparation](../APP_STORE_PREP.md), [App Store copy/privacy worksheet](../APP_STORE_CONNECT_COPY.md).
-- Previous records: [1.25](release-1.25-readiness.md), [1.24](release-1.24-readiness.md), [1.23](release-1.23-readiness.md), [1.2](release-1.2-readiness.md), [1.1](release-1.1-readiness.md).
+- Previous records: [1.26](release-1.26-readiness.md), [1.25](release-1.25-readiness.md), [1.24](release-1.24-readiness.md), [1.23](release-1.23-readiness.md), [1.2](release-1.2-readiness.md), [1.1](release-1.1-readiness.md).
 
 ## Historical decisions and evidence
 

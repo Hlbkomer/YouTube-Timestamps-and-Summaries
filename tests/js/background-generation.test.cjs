@@ -224,7 +224,6 @@ test("successful native generation jobs reach completion for every production ro
         const started = sandbox.startGenerateJob(
             testCase.kind,
             "A complete transcript",
-            6 * 60 * 1000,
             { languageCode: "en", languageLabel: "English" }
         );
         const completed = await waitForBackgroundJob(sandbox, started.jobId);
@@ -249,7 +248,7 @@ test("chapter jobs forward actual duration to every provider without forwarding 
             if (message.action === "getGenerationSettings") return { ok: true, settings: { providerID, modelID: "test-model" } };
             return { ok: true, text: "00:00 Intro\n02:31 Topic" };
         });
-        const started = sandbox.startGenerateJob("selectedProviderTimestamps", "[00:00] Intro", 360000, {
+        const started = sandbox.startGenerateJob("selectedProviderTimestamps", "[00:00] Intro", {
             durationSeconds: 300, videoTitle: "Local title", videoDescription: "Local description",
         });
         const result = await waitForBackgroundJob(sandbox, started.jobId);
@@ -259,6 +258,38 @@ test("chapter jobs forward actual duration to every provider without forwarding 
         assert.equal(sent[1].videoTitle, undefined);
         assert.equal(sent[1].videoDescription, undefined);
         assert.equal(result.text, "00:00 Intro\n02:31 Topic");
+    }
+});
+
+test("a repeated generation start in the same tab reuses the active native call", async () => {
+    const selection = { providerID: "googleGemini", modelID: "gemini-helium", summaryEngine: "selectedModel" };
+    const providerCalls = [];
+    const sandbox = loadBackgroundSandbox(async (_app, message) => {
+        if (message.action === "getGenerationSettings") {
+            return { ok: true, settings: { ...selection, summaryModelID: selection.modelID } };
+        }
+        return new Promise((resolve) => providerCalls.push(resolve));
+    });
+    const message = {
+        type: "ai:startGenerate", kind: "selectedProviderSummary", expectedSettings: selection,
+        generationKey: "video:summary:gemini-helium", transcript: "Transcript",
+    };
+    const start = (id) => sandbox.onMessageHandler(message, { tab: { id } });
+    try {
+        const first = await start(10);
+        const retry = await start(10);
+        assert.equal(retry.jobId, first.jobId);
+        assert.equal(providerCalls.length, 1);
+
+        const otherTab = await start(11);
+        assert.notEqual(otherTab.jobId, first.jobId);
+        await new Promise(setImmediate);
+        assert.equal(providerCalls.length, 2);
+
+        providerCalls[0]({ ok: true, text: "Completed summary" });
+        assert.equal((await waitForBackgroundJob(sandbox, retry.jobId)).text, "Completed summary");
+    } finally {
+        for (const resolve of providerCalls) resolve({ ok: true, text: "Summary" });
     }
 });
 
@@ -330,7 +361,6 @@ test("selected-provider summaries forward video context without changing timesta
     const started = sandbox.startGenerateJob(
         "selectedProviderSummary",
         "A complete transcript",
-        6 * 60 * 1000,
         {
             languageCode: "en",
             languageLabel: "English",

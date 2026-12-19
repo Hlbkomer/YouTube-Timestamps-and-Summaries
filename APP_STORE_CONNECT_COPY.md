@@ -1,10 +1,10 @@
-# App Store Connect copy for 1.26
+# App Store Connect copy for 1.27
 
-Prepared December 18, 2026 for version **1.26, build 12**. These are local submission drafts. Nothing has been entered, uploaded or submitted to App Store Connect. The old 1.2/build 8 package is superseded and must not be uploaded for this candidate.
+Prepared December 20, 2026 for version **1.27, build 13**. These are local submission drafts. Nothing has been entered, uploaded or submitted to App Store Connect. The old 1.2/build 8 package is superseded and must not be uploaded for this candidate.
 
 Apple's public listing API was checked on November 29, 2026: the US listing is free, at **1.0.4**, with `currentVersionReleaseDate` **May 11, 2026**. This cumulative copy covers the skipped GitHub releases. The live listing is [Timestamps & Summaries for YT](https://apps.apple.com/us/app/timestamps-summaries-for-yt/id6763356148?mt=12).
 
-The release checklist and outstanding user tests are in [docs/release-1.26-readiness.md](docs/release-1.26-readiness.md). Private reviewer contact details and final privacy answers remain account-owner inputs at submission time.
+The release validation is recorded in [docs/release-1.27-readiness.md](docs/release-1.27-readiness.md). Private reviewer contact details and final privacy answers remain account-owner inputs at submission time.
 
 ## App information
 
@@ -14,8 +14,8 @@ The release checklist and outstanding user tests are in [docs/release-1.26-readi
 | Subtitle | Safari Extension for YouTube |
 | Primary category | Productivity |
 | Secondary category | Utilities |
-| Version | 1.26 |
-| Build | 12, after a new App Store distribution export |
+| Version | 1.27 |
+| Build | 13, after a new App Store distribution export |
 | Price | Keep the existing free listing |
 | Copyright | 2026 Matus Vojtek |
 | Support URL | https://hlbkomer.github.io/YouTube-Timestamps-and-Summaries/support.html |
@@ -25,9 +25,9 @@ The release checklist and outstanding user tests are in [docs/release-1.26-readi
 
 Use the existing app record and SKU. Do not create a replacement listing.
 
-## What's New in Version 1.26
+## What's New in Version 1.27
 
-Paste [docs/app-store-whats-new-1.26.txt](docs/app-store-whats-new-1.26.txt). It is cumulative from the older App Store release, rather than only describing the changes since GitHub 1.25.
+Paste [docs/app-store-whats-new-1.27.txt](docs/app-store-whats-new-1.27.txt). It is cumulative from the older App Store release, rather than only describing the changes since GitHub 1.26.
 
 ## Promotional text
 
@@ -119,6 +119,6 @@ Do not copy the old “finalized” build 8 table unchanged. The video-ID lookup
 
 ## Submission handoff
 
-After user testing and bot readiness: capture current screenshots, confirm the privacy selections, create/update macOS version 1.26 in the existing app record, upload a newly exported App Store build 12, select it after processing, supply private review contact details, and complete Apple's compliance/content-rights questions. The project declares `ITSAppUsesNonExemptEncryption = NO`; confirm the processed build agrees. Keep release timing manual if the owner wants to coordinate distribution.
+After user testing and bot readiness: capture current screenshots, confirm the privacy selections, create/update macOS version 1.27 in the existing app record, upload a newly exported App Store build 13, select it after processing, supply private review contact details, and complete Apple's compliance/content-rights questions. The project declares `ITSAppUsesNonExemptEncryption = NO`; confirm the processed build agrees. Keep release timing manual if the owner wants to coordinate distribution.
 
 Do not upload the historical 1.2 package. Do not submit or release from these draft files automatically.

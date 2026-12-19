@@ -143,6 +143,7 @@
                     }
                     response = {
                         ok: false,
+                        jobUnconfirmed: true,
                         error: error?.message || "Polling the background job failed.",
                         debug: {
                             layer: "content",
@@ -185,6 +186,7 @@
 
             return {
                 ok: false,
+                jobUnconfirmed: true,
                 error: timeoutError,
                 debug: {
                     layer: "content",

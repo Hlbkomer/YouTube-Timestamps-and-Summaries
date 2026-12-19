@@ -2,6 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
+const youtubeHelpers = require("../../YouTube Timestamps and Summaries Extension/Resources/youtube-helpers.js");
 
 const manifestPath = path.resolve(
     __dirname,
@@ -81,6 +83,83 @@ test("route guard handles broad YouTube navigation without touching video pages"
     assert.match(routeGuardSource, /document\.addEventListener\("yt-navigate-finish"/);
     assert.match(routeGuardSource, /window\.setInterval\(checkForVideoURLChange, VIDEO_URL_CHECK_INTERVAL_MS\)/);
     assert.match(routeGuardSource, /window\.location\.reload\(\)/);
+});
+
+function feedNavigationHarness() {
+    const calls = [];
+    const handlers = new Map();
+    const feedURL = "https://www.youtube.com/feed/subscriptions";
+    const videoURL = "https://www.youtube.com/watch?v=NBroYHAz25s";
+    let checkURL;
+    const location = {
+        href: feedURL,
+        origin: "https://www.youtube.com",
+        assign(url) { calls.push(["assign", url]); },
+        reload() { calls.push(["reload", this.href]); },
+    };
+    class VideoAnchor {
+        href = videoURL;
+        target = "";
+        closest() { return this; }
+        getAttribute() { return this.target; }
+    }
+    const addEventListener = (name, handler) => handlers.set(name, handler);
+    const anchor = new VideoAnchor();
+    vm.runInNewContext(routeGuardSource, {
+        URL,
+        Element: VideoAnchor,
+        YouTubeTimestampsHelpers: youtubeHelpers,
+        document: { activeElement: anchor, addEventListener },
+        window: { location, addEventListener, setInterval(callback) { checkURL = callback; } },
+    });
+    return {
+        calls, feedURL, videoURL, location,
+        emit: (name, event) => handlers.get(name)(event),
+        checkURL: () => checkURL(),
+        clickVideo({ target = "", ...modifiers } = {}) {
+            anchor.target = target;
+            let prevented = false;
+            handlers.get("click")({
+                button: 0, target: anchor, ...modifiers,
+                preventDefault() { prevented = true; }, stopPropagation() {},
+            });
+            return prevented;
+        },
+    };
+}
+
+test("the feed guard coalesces repeated events for one URL and allows a different destination", () => {
+    const feed = feedNavigationHarness();
+    assert.equal(feed.clickVideo(), true);
+    feed.emit("yt-navigate-start", { detail: { url: "/watch?v=NBroYHAz25s" } });
+    feed.location.href = feed.videoURL;
+    feed.emit("yt-navigate-finish");
+    feed.checkURL();
+    feed.emit("popstate");
+    assert.deepEqual(feed.calls, [["assign", feed.videoURL]]);
+
+    const nextURL = "https://www.youtube.com/live/9mFfyMWGKiw";
+    feed.emit("yt-navigate-start", { detail: { url: nextURL } });
+    assert.deepEqual(feed.calls, [["assign", feed.videoURL], ["assign", nextURL]]);
+});
+
+test("the feed guard leaves new-tab clicks alone and restores the URL fallback after Back", () => {
+    const feed = feedNavigationHarness();
+    assert.equal(feed.clickVideo({ metaKey: true }), false);
+    assert.equal(feed.clickVideo({ target: "_blank" }), false);
+    assert.deepEqual(feed.calls, []);
+
+    feed.location.href = feed.videoURL;
+    feed.checkURL();
+    feed.emit("yt-navigate-start", { detail: { url: feed.videoURL } });
+    feed.emit("yt-navigate-finish");
+    assert.deepEqual(feed.calls, [["reload", feed.videoURL]]);
+
+    feed.location.href = feed.feedURL;
+    feed.emit("pageshow", { persisted: true });
+    feed.location.href = feed.videoURL;
+    feed.emit("popstate");
+    assert.deepEqual(feed.calls, [["reload", feed.videoURL], ["reload", feed.videoURL]]);
 });
 
 test("watch-page integration survives YouTube SPA video switches", () => {
