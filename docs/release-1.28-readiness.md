@@ -25,3 +25,9 @@ Version **1.28**, build **14**, tag **v1.28**. Distribution uses a notarized Dev
 - `Timestamps-and-Summaries-for-YT.zip` SHA-256 is `f46dc65f2cefd3a101ab6026714e8d7fc9a3f15ee8e360b1decedfba73e3b0d8`.
 - The ZIP and checksum are retained under `build/release-1.28/artifacts/`. The Apple receipt is in `/private/tmp/yts-release-1.28-20261220/notarization-info.json`.
 - The signed Debug extension was restored as Safari's only registered copy after packaging.
+
+## Publication
+
+- [GitHub release 1.28](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/releases/tag/v1.28) was published on December 20, 2026 at 23:02 CET. The annotated tag points to `87fd72f27db3f55eb0ba2f9eef7f40488aed4f6e`.
+- The public latest-release ZIP and uploaded checksum matched the verified package. The public README matched the checked source and retains the 1.27 description.
+- [GitHub Pages deployment](https://github.com/Hlbkomer/YouTube-Timestamps-and-Summaries/actions/runs/50685939828) succeeded. The live Home, Support, Privacy and Terms pages matched the 1.27 snapshots apart from release links and labels. The site assets, model catalog and four legacy redirects were also verified.
