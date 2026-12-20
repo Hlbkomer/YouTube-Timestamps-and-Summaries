@@ -2,7 +2,7 @@
 
 This project can be distributed outside the Mac App Store as a signed and notarized macOS app.
 
-The current release is **1.27 (build 13)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.27-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
+The current release is **1.28 (build 14)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.28-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
 
 The same sandboxed build is used for Developer ID and App Store distribution. Optional Grok access uses an explicit browser OAuth sign-in; it does not bundle or register a helper.
 
@@ -119,7 +119,7 @@ When notarization is enabled, a successful script exit guarantees that the ticke
 After a tested candidate is approved, committed, verified and its tag is pushed, publish it with the matching public title and prepared notes. When the candidate updates website version links, publish the matching package before pushing the main-branch website changes. For example:
 
 ```bash
-VERSION="1.27"
+VERSION="1.28"
 gh release create "v$VERSION" \
   build/release/artifacts/Timestamps-and-Summaries-for-YT.zip \
   --title "$VERSION" \

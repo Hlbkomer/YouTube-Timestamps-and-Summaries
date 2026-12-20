@@ -49,7 +49,7 @@ Key `content.js` state:
 - `state.nativePanelDismissed`: latches an explicit native close across observer/reconciliation passes; only an explicit reopen path clears it.
 - `state.userSelectedTab`: prevents automatic default selection from overriding a person's tab choice.
 - `state.nativeChaptersOverridden`: marks the current video session as using generated chapters instead of YouTube native chapters.
-- `chapterSourceOverrideByVideoKey`: stores current-session per-video overrides selected from the Chapters footer.
+- `sidebarSelectionByVideoKey`: stores each video's explicit chapter source and selected sidebar tab in the current Safari tab session.
 - `transcriptCache`: completed transcript results by video ID.
 - `transcriptRequestCache`: one in-flight transcript request by video ID.
 - `videoRetention`: one eight-video LRU owner that evicts every cache/session entry associated with an old video.
@@ -257,11 +257,11 @@ The content script owns source discovery, the displayed result, and the per-vide
 
 Source precedence is:
 
-1. An explicit footer choice for the current video from `chapterSourceOverrideByVideoKey`.
+1. An available explicit footer choice for the current video from the sidebar session.
 2. The companion-app preference, which orders Shared and Channel sources ahead of generation or chooses generation directly.
 3. Each fallback becomes eligible when the sources ahead of it are unavailable.
 
-The displayed result's `state.timestampsSource` controls the attribution. A footer action chooses a source for the current video in the current tab. The choice can carry over if the viewer returns to that video while its session data is retained. Reloading the tab clears the footer choice, so Settings determines the order again.
+The displayed result's `state.timestampsSource` controls the attribution. A footer action chooses a source for the current video in the current Safari tab. Shared and Channel choices wait for discovery after a reload and use the Settings order if the chosen source is unavailable.
 
 The footer offers a single action for the next available source, beginning after the displayed source in the Settings order. It waits for discovery before skipping a source and displays only attribution when no alternate is available. Summary captions display attribution only.
 
@@ -296,7 +296,7 @@ The Chapters footer cycles through the available sources for the current video i
 Important implementation points:
 
 - the companion app persists the shared `GenerationSettings.chapterPreference`
-- the content script stores per-video session overrides in `chapterSourceOverrideByVideoKey`
+- the content script keeps explicit source and tab choices independently in Safari tab session storage. Reviving a video in that tab can restore both choices
 - `switchVideoChapterSource()` applies the override directly; no runtime-message relay is involved
 - `applyPreferredChapters()` applies eligible existing sources in the order set in the companion app
 - `state.nativeChaptersOverridden` lets `native-panel.js` reflect the override in tab visibility
@@ -314,6 +314,7 @@ The extension injects tab wrappers into YouTube's native tab list.
 Important implementation points:
 
 - `extensionTabKinds()` returns extension-owned tab kinds.
+- The saved Chapters or Summary tab is restored when revisiting a video. A saved Transcript selection uses YouTube's native Transcript control once that control is available. Internal transcript fetch clicks do not replace the saved tab.
 - `nativeTabWrapper()` creates extension-owned native-looking chips.
 - `reorderTabs()` keeps a stable order across YouTube tab layouts.
 - `attachNativeOwnedTabListener()` observes native tab clicks without preventing them, then restores the extension host after YouTube has handled the click.

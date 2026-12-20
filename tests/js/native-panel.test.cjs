@@ -241,6 +241,75 @@ test("localized Key moments labels are recognized as chapter surfaces", () => {
     assert.equal(controller.hasNativeChapterSurface(), true);
 });
 
+test("a restored Transcript tab activates the native control once without recording a synthetic selection", () => {
+    for (const alreadySelected of [false, true]) {
+        const surface = panel({ title: "In this video", labels: ["Transcript"] });
+        const row = surface.querySelector("[role='tablist']");
+        const [transcript] = row.querySelectorAll();
+        const attributes = new Map([["aria-label", "Transcript"], ["aria-selected", String(alreadySelected)]]);
+        const container = { hasAttribute: () => false, toggleAttribute() {} };
+        transcript.getAttribute = (name) => attributes.get(name) ?? null;
+        transcript.hasAttribute = (name) => attributes.has(name);
+        transcript.setAttribute = (name, value) => attributes.set(name, value);
+        transcript.closest = (selector) => {
+            if (selector === "[role='tab'], button") return transcript;
+            return selector.startsWith("[aria-selected") ? null : container;
+        };
+
+        let listener;
+        const nativeClick = transcript.click.bind(transcript);
+        transcript.click = () => {
+            nativeClick();
+            listener({ target: transcript, isTrusted: false });
+            attributes.set("aria-selected", "true");
+        };
+        row.dataset = {};
+        row.addEventListener = (_, callback) => { listener = callback; };
+        row.querySelector = () => ({ querySelector: () => null });
+        row.querySelectorAll = (selector) => selector.includes("button") ? [transcript] : [];
+
+        const state = { activeTab: "timestamps", nativeExtensionTab: "", pendingTranscriptTabRestore: true };
+        const selections = [];
+        const timers = new Map();
+        let nextTimer = 0;
+        const document = {
+            hidden: !alreadySelected,
+            getElementById: () => ({}),
+            querySelectorAll: (selector) => selector === "ytd-engagement-panel-section-list-renderer" ? [surface] : [],
+        };
+        const controller = controllerFor([surface], state, {
+            document,
+            window: {
+                getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+                setTimeout(callback) { timers.set(++nextTimer, callback); return nextTimer; },
+                clearTimeout: (id) => timers.delete(id),
+            },
+            onTabSelected: (kind) => selections.push(kind),
+        });
+
+        if (document.hidden) {
+            assert.equal(controller.open(controller.getMount()), true);
+            assert.equal(state.pendingTranscriptTabRestore, true);
+            assert.equal(transcript.clickCount, 0);
+            document.hidden = false;
+        }
+        assert.equal(controller.open(controller.getMount()), true);
+        for (const [id, callback] of timers) {
+            timers.delete(id);
+            callback();
+        }
+        assert.equal(state.pendingTranscriptTabRestore, false);
+        assert.equal(state.nativeYouTubeTab, "transcript");
+        assert.equal(state.nativeExtensionTab, "");
+        assert.equal(controller.open(controller.getMount()), true);
+        assert.equal(transcript.clickCount, alreadySelected ? 0 : 1);
+        assert.deepEqual(selections, []);
+
+        listener({ target: transcript, isTrusted: true });
+        assert.deepEqual(selections, ["transcript"]);
+    }
+});
+
 test("reconciliation does not reopen a hidden panel after selecting a YouTube-owned surface", () => {
     const parentPanel = panel({
         title: "In this video",
@@ -531,7 +600,7 @@ test("native Transcript and Timeline tabs remain routed through YouTube", () => 
     assert.match(nativePanelSource, /event\.target\?\.closest\?\.\("\[role='tab'\], button"\)/);
     assert.match(
         nativePanelSource,
-        /if \(extensionKind\) \{[\s\S]{0,400}return;[\s\S]{0,200}scheduleNativeOwnedTabSelection\(nativeOwnedTabKindFromText\(deps\.visibleText\(target\)\)\);/,
+        /if \(extensionKind\) \{[\s\S]{0,400}return;[\s\S]{0,400}scheduleNativeOwnedTabSelection\(nativeKind\);/,
     );
     assert.equal(nativePanelSource.includes('nativeYouTubeTab = "timeline"'), false);
 });

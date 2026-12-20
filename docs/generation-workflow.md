@@ -1,6 +1,6 @@
 # Generation workflow
 
-Version 1.27/build 13. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
+Version 1.28/build 14. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
 
 ## 1. Open a supported video
 
@@ -18,7 +18,7 @@ The **Chapters** setting controls which source wins:
 | **Channel chapters first** | Channel → Shared → Generated |
 | **Generated chapters first** | Generated → Shared → Channel |
 
-The extension reads Shared chapters from the public GitHub Pages library, Channel chapters from YouTube, and generates chapters from the transcript using the selected model. A lower-priority source waits for the higher-priority source to resolve. Generated-first falls back when generation is unavailable or fails. Invalid generated chapter rows still produce the validation error. The footer advances to the next available source in the same Settings order and loops back to the first source. The chosen source applies to that video in the current tab.
+The extension reads Shared chapters from the public GitHub Pages library, Channel chapters from YouTube, and generates chapters from the transcript using the selected model. A lower-priority source waits for the higher-priority source to resolve. Generated-first falls back when generation is unavailable or fails. Invalid generated chapter rows still produce the validation error. The footer advances to the next available source in the same Settings order and loops back to the first source. The sidebar remembers the chosen chapter source and the selected tab independently for each video in the current Safari tab.
 
 Channel and Shared chapters need no provider connection or transcript generation request. The separate bot prepares Shared chapters and publishes JSON. If the library record is missing, invalid or unavailable, the extension tries the next source in Settings order.
 

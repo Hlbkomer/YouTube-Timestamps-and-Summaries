@@ -400,6 +400,21 @@
             return isVisible;
         }
 
+        function restoreTranscriptTab(mount) {
+            const currentState = state();
+            if (!currentState.pendingTranscriptTabRestore || doc.hidden) return;
+            const button = nativeOwnedTabButton("transcript", mount);
+            if (!button?.click || button.disabled || button.getAttribute("aria-disabled") === "true") return;
+
+            currentState.pendingTranscriptTabRestore = false;
+            if (isNativeOwnedTabSelected(button)) {
+                clearExtensionTab("transcript");
+            } else {
+                attachNativeOwnedTabListener(mount.tabList);
+                button.click();
+            }
+        }
+
         function open(mount) {
             const panel = mount?.panel;
             if (!panel || deps.canUseNativePanel?.() === false) {
@@ -439,6 +454,7 @@
                 return false;
             }
 
+            restoreTranscriptTab(mount);
             selectDefaultExtensionTab(mount);
             syncTabs(mount);
             return true;
@@ -958,6 +974,7 @@
             const currentState = state();
             panelCloseLifecycle.begin();
             currentState.nativePanelDismissed = true;
+            currentState.pendingTranscriptTabRestore = false;
             currentState.userSelectedTab = true;
             clearTranscriptCopyRefresh();
             clearTabSwitch();
@@ -1039,6 +1056,7 @@
             panelCloseLifecycle.reset();
             currentState.nativePanelDismissed = false;
             currentState.userSelectedTab = true;
+            if (event.isTrusted) deps.onTabSelected?.("transcript");
             syncContentVisibility(mount);
 
             // Keep the current extension ownership in place during the click,
@@ -1257,7 +1275,9 @@
                     return;
                 }
 
-                scheduleNativeOwnedTabSelection(nativeOwnedTabKindFromText(deps.visibleText(target)));
+                const nativeKind = nativeOwnedTabKindFromText(deps.visibleText(target));
+                if (nativeKind === "transcript" && event.isTrusted) deps.onTabSelected?.(nativeKind);
+                scheduleNativeOwnedTabSelection(nativeKind);
             }, true);
         }
 
@@ -1324,6 +1344,7 @@
             currentState.nativeYouTubeTab = "";
             currentState.nativePanelDismissed = false;
             currentState.userSelectedTab = true;
+            deps.onTabSelected?.(kind);
             deps.render();
             syncTabs();
             scheduleResync();

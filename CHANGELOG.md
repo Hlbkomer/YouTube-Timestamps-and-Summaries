@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.28 (2026-12-20)
+
+- Remember the selected chapter source and sidebar tab independently for each video in the current Safari tab. Shared, Channel and Generated chapters can be restored alongside Chapters, Summary or Transcript.
+
 ## v1.27 (2026-12-20)
 
 - Fix a Safari freeze caused by repeated sidebar updates during YouTube page changes. Avoid duplicate full navigations to the same video from the feed.

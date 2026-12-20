@@ -114,7 +114,7 @@ const nativeChapterCache = new Map();
 const nativeChapterDetectionByVideoKey = new Map();
 const generationRequestKeys = new Set();
 const generationResultCache = new Map();
-const chapterSourceOverrideByVideoKey = new Map();
+const sidebarSelectionByVideoKey = new Map();
 let initialPlayerResponseCache = {
     videoKey: "",
     response: null,
@@ -157,6 +157,7 @@ let state = {
     activeTab: "timestamps",
     nativeExtensionTab: "",
     nativeYouTubeTab: "",
+    pendingTranscriptTabRestore: false,
     nativePanelDismissed: false,
     userSelectedTab: false,
     nativeChaptersOverridden: false,
@@ -262,6 +263,7 @@ const nativePanel = globalThis.YouTubeTimestampsNativePanel.createNativePanelCon
     isTimestampChapterDiscoveryPending,
     canUseNativePanel: () => nativePanelContentAvailable(),
     render,
+    onTabSelected: rememberSidebarTab,
     maybeGenerateTimestamps,
     maybeGenerateSummary,
 });
@@ -476,7 +478,7 @@ function evictVideoSession(videoKey) {
     sharedChapterLookup.forget(videoKey);
     sharedChapterRequests.delete(videoKey);
     nativeChapterDetectionByVideoKey.delete(videoKey);
-    chapterSourceOverrideByVideoKey.delete(videoKey);
+    sidebarSelectionByVideoKey.delete(videoKey);
 
     const generationPrefix = videoGenerationCachePrefix(videoKey);
     for (const key of Array.from(generationResultCache.keys())) {
@@ -871,8 +873,57 @@ function normalizedChapterSourceOverride(value) {
     return value === "generated" || value === "native" || value === "shared" ? value : "";
 }
 
-function chapterSourceOverride(videoKey = currentVideoKey || getVideoKey() || "") {
-    return normalizedChapterSourceOverride(videoKey ? chapterSourceOverrideByVideoKey.get(videoKey) : "");
+function sidebarSelection(videoKey) {
+    if (!videoKey) return null;
+    const currentSelection = sidebarSelectionByVideoKey.get(videoKey);
+    if (currentSelection) return currentSelection;
+
+    const selection = {};
+    try {
+        const prefix = videoGenerationCachePrefix(videoKey);
+        selection["chapter-source"] = normalizedChapterSourceOverride(window.sessionStorage?.getItem(`${prefix}chapter-source`));
+        const tab = window.sessionStorage?.getItem(`${prefix}sidebar-tab`);
+        if (tab === "timestamps" || tab === "summary" || tab === "transcript") selection["sidebar-tab"] = tab;
+    } catch (_) {
+        // The current page can still remember choices when storage is unavailable.
+    }
+    sidebarSelectionByVideoKey.set(videoKey, selection);
+    return selection;
+}
+
+function rememberSidebarSelection(videoKey, field, value) {
+    const selection = sidebarSelection(videoKey);
+    if (!selection || selection[field] === value) return;
+    selection[field] = value;
+    try {
+        const key = `${videoGenerationCachePrefix(videoKey)}${field}`;
+        if (value) window.sessionStorage?.setItem(key, value);
+        else window.sessionStorage?.removeItem(key);
+    } catch (_) {
+        // The in-memory choice still applies while this page is active.
+    }
+}
+
+function chapterSourceOverride(videoKey = watchVideoKey()) {
+    return sidebarSelection(videoKey)?.["chapter-source"] || "";
+}
+
+function rememberSidebarTab(kind) {
+    const videoKey = watchVideoKey();
+    if (!videoKey || videoKey !== currentVideoKey) return;
+    state.pendingTranscriptTabRestore = false;
+    rememberSidebarSelection(videoKey, "sidebar-tab", kind);
+}
+
+function restoreSidebarTab(videoKey) {
+    const tab = sidebarSelection(videoKey)?.["sidebar-tab"];
+    if (tab === "transcript") {
+        state.pendingTranscriptTabRestore = true;
+    } else if (tab) {
+        state.activeTab = tab;
+        state.nativeExtensionTab = tab;
+        state.userSelectedTab = true;
+    }
 }
 
 function nativeChapterDetection(videoKey = currentVideoKey || getVideoKey() || "") {
@@ -1077,7 +1128,7 @@ function nativePanelContentAvailable(videoKey = currentVideoKey || getVideoKey()
 }
 
 function shouldGenerateChaptersInsteadOfNative(videoKey = currentVideoKey || getVideoKey() || "") {
-    const override = chapterSourceOverride(videoKey);
+    const override = chapterSourceOverrideDecision(videoKey);
     return override === "generated" || (!override && state.settings.chapterPreference === "alwaysGenerate"
         && generatedChapterStatus(videoKey) === "available");
 }
@@ -1102,15 +1153,23 @@ function generatedChapterStatus(videoKey) {
     return "available";
 }
 
-function chapterSourceDecision(videoKey) {
-    const preference = normalizedChapterPreference(state.settings.chapterPreference);
+function chapterSourceOverrideDecision(videoKey) {
     const override = chapterSourceOverride(videoKey);
-    if (!chapterPreferenceReady() && !override) return "pending";
-    const generatedStatus = !override && preference === "alwaysGenerate" ? generatedChapterStatus(videoKey) : undefined;
-    const useExisting = !override && (preference !== "alwaysGenerate" || generatedStatus === "unavailable");
+    if (!override || override === "generated") return override;
+    const status = override === "native" ? nativeChapterDetectionStatus(videoKey) : sharedChapterLookup.status(videoKey);
+    if (status === "available") return override;
+    return status === "unavailable" ? "" : "pending";
+}
+
+function chapterSourceDecision(videoKey) {
+    const override = chapterSourceOverrideDecision(videoKey);
+    if (override) return override;
+    if (!chapterPreferenceReady()) return "pending";
+    const preference = normalizedChapterPreference(state.settings.chapterPreference);
+    const generatedStatus = preference === "alwaysGenerate" ? generatedChapterStatus(videoKey) : undefined;
+    const useExisting = preference !== "alwaysGenerate" || generatedStatus === "unavailable";
     return chapterState.preferredChapterSource({
         preference,
-        override,
         channelStatus: useExisting ? nativeChapterDetectionStatus(videoKey) : undefined,
         sharedStatus: useExisting ? sharedChapterLookup.status(videoKey) : undefined,
         generatedStatus,
@@ -1152,9 +1211,8 @@ function applyPreferredChapters(videoKey = watchVideoKey()) {
 function prefetchSharedChapters(videoKey = watchVideoKey()) {
     if (!videoKey || videoKey !== watchVideoKey() || document.hidden || !chapterPreferenceReady()) return null;
     const preference = normalizedChapterPreference(state.settings.chapterPreference);
-    const override = chapterSourceOverride(videoKey);
-    if (!state.timestampsText) {
-        if (override === "generated" || override === "native") return null;
+    if (!state.timestampsText && chapterSourceOverride(videoKey) !== "shared") {
+        if (chapterSourceOverrideDecision(videoKey)) return null;
         if (preference === "alwaysGenerate" && generatedChapterStatus(videoKey) !== "unavailable") return null;
         if (preference === "preferChannel" && nativeChapterDetectionStatus(videoKey) === "available") return null;
     }
@@ -1178,7 +1236,7 @@ function prefetchSharedChapters(videoKey = watchVideoKey()) {
 
 function beginGeneratedChapterFallback(videoKey, kind) {
     if (kind !== "timestamps" || videoKey !== watchVideoKey()
-        || state.settings.chapterPreference !== "alwaysGenerate" || chapterSourceOverride(videoKey)) return;
+        || state.settings.chapterPreference !== "alwaysGenerate" || chapterSourceOverrideDecision(videoKey)) return;
     state.generatedChaptersFailure = "unavailable";
     if (applyPreferredChapters(videoKey)) scheduleNativePanelRefresh();
     prefetchSharedChapters(videoKey);
@@ -2648,9 +2706,9 @@ function resetPanelState() {
     state.activeTab = defaultActiveTab();
     state.nativeExtensionTab = "";
     state.nativeYouTubeTab = "";
+    state.pendingTranscriptTabRestore = false;
     state.nativePanelDismissed = false;
     state.userSelectedTab = false;
-    syncGeneratedChapterOverrideState();
     state.timestampsText = "";
     state.timestampsSource = "";
     state.summaryText = "";
@@ -2692,6 +2750,7 @@ function resetPanelState() {
         timestamps: false,
         summary: false,
     };
+    syncGeneratedChapterOverrideState();
 }
 
 function cleanupNonWatchPage() {
@@ -3903,13 +3962,14 @@ async function performStatusRefresh() {
     if (currentVideoKey && currentVideoKey === watchVideoKey()) {
         const displayedSource = DISPLAYED_CHAPTER_SOURCES[state.timestampsSource];
         if (displayedSource && state.settings.chapterPreference !== previousChapterPreference
-            && !chapterSourceOverride(currentVideoKey) && chapterSourceDecision(currentVideoKey) !== displayedSource) {
+            && !chapterSourceOverrideDecision(currentVideoKey) && chapterSourceDecision(currentVideoKey) !== displayedSource) {
             const { activeTab, userSelectedTab } = state;
             resetTimestampResultForChapterSourceChange(currentVideoKey);
             state.activeTab = activeTab;
             state.userSelectedTab = userSelectedTab;
         }
         if (applyPreferredChapters(currentVideoKey)) scheduleNativePanelRefresh();
+        if (state.userSelectedTab && state.activeTab === "summary") restoreCachedGenerationText(currentVideoKey, "summary");
         prefetchSharedChapters(currentVideoKey);
     }
     if (!state.userSelectedTab) {
@@ -3956,6 +4016,7 @@ async function openCompanionApp() {
 }
 
 async function handleTabSelection(kind) {
+    rememberSidebarTab(kind);
     state.activeTab = kind;
     state.userSelectedTab = true;
     render();
@@ -4002,31 +4063,22 @@ async function switchVideoChapterSource(source = "generated") {
     if (nextSource === "native" && !hasNativeYouTubeChapters(videoKey)) return false;
     if (nextSource === "shared" && !sharedChapterLookup.peek(videoKey)) return false;
 
-    if (nextSource) {
-        chapterSourceOverrideByVideoKey.set(videoKey, nextSource);
-    } else {
-        chapterSourceOverrideByVideoKey.delete(videoKey);
-    }
+    rememberSidebarSelection(videoKey, "chapter-source", nextSource);
+    rememberSidebarTab("timestamps");
 
     syncGeneratedChapterOverrideState(videoKey);
     resetTimestampResultForChapterSourceChange(videoKey);
     state.nativePanelDismissed = false;
 
-    if (state.nativeChaptersOverridden) {
-        state.nativeExtensionTab = "timestamps";
-        state.nativeYouTubeTab = "";
-    } else {
-        state.userSelectedTab = false;
-        state.nativeExtensionTab = "";
-        state.nativeYouTubeTab = "chapters";
-        applyPreferredChapters(videoKey);
-    }
+    state.nativeExtensionTab = "timestamps";
+    state.nativeYouTubeTab = "";
+    applyPreferredChapters(videoKey);
 
     await ensurePanel();
-    state.userSelectedTab = true;
+    if (videoKey !== currentVideoKey || videoKey !== watchVideoKey()) return true;
     nativePanel.syncTabs();
     render();
-    if (state.nativeChaptersOverridden) {
+    if (chapterSourceOverride(videoKey) === "generated") {
         void maybeGenerateTimestamps();
     }
 
@@ -4574,6 +4626,7 @@ async function reconcilePanel() {
             response: null,
         };
         resetPanelState();
+        restoreSidebarTab(nextVideoKey);
         removePanel({ preserveNativeControls: true });
         needsRender = true;
     }
@@ -4581,6 +4634,9 @@ async function reconcilePanel() {
     syncActiveChapterTracker();
     sharedChapterLookup.cancelExcept(nextVideoKey);
     if (applyPreferredChapters(nextVideoKey)) {
+        needsRender = true;
+    }
+    if (state.userSelectedTab && state.activeTab === "summary" && restoreCachedGenerationText(nextVideoKey, "summary")) {
         needsRender = true;
     }
     prefetchSharedChapters(nextVideoKey);
