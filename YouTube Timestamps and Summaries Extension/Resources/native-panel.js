@@ -53,11 +53,11 @@
     }
 
     function createNativePanelController(deps) {
-        let nativePanelResyncTimeouts = [];
-        let nativePanelTabSwitchTimeout = null;
+        let nativePanelResyncTimeout = null;
         let nativePanelDismissTimeout = null;
         let transcriptCopyRefreshTimeout = null;
         let activeNativeContent = null;
+        let transcriptRestorePending = false;
         const autoOpenedNativePanels = new Set();
         const wiredNativeTabLists = new WeakSet();
         const wiredHeaderActionHosts = new WeakSet();
@@ -117,50 +117,6 @@
             return Boolean(panel) && !String(panel.getAttribute?.("target-id") || "").trim();
         }
 
-        function getNativeInThisVideoPanel() {
-            const panels = Array.from(doc.querySelectorAll("ytd-engagement-panel-section-list-renderer"));
-            for (const panel of panels) {
-                if (!isTargetlessNativeParentCandidate(panel)) {
-                    continue;
-                }
-                const title = nativePanelTitle(panel);
-                if (title === "In this video") {
-                    return panel;
-                }
-            }
-
-            // The parent shell has no stable target-id. During some YouTube
-            // experiments its title arrives after the chip row, so identify
-            // it only from recognized native tab semantics. Never use a raw
-            // button count: generic panels such as Description can briefly
-            // expose tab-list-like markup while YouTube initializes them.
-            for (const panel of panels) {
-                if (!isTargetlessNativeParentCandidate(panel)) {
-                    continue;
-                }
-
-                const tabList = panel.querySelector?.("chip-bar-view-model [role='tablist'], #subheader [role='tablist'], [role='tablist']");
-                if (!tabList) {
-                    continue;
-                }
-
-                const nativeButtons = querySelectorAllSafe(tabList, "button[role='tab'], button, [role='tab']");
-                const nativeKinds = new Set(
-                    nativeButtons
-                        .map((button) => nativeOwnedTabKindFromText(deps.visibleText(button)))
-                        .filter(Boolean)
-                );
-                if (
-                    nativeKinds.has("transcript")
-                    || (nativeKinds.has("chapters") && nativeKinds.has("timeline"))
-                ) {
-                    return panel;
-                }
-            }
-
-            return null;
-        }
-
         function isNativePanelVisible(panel) {
             if (!panel?.isConnected || panel.hidden) {
                 return false;
@@ -174,26 +130,36 @@
         }
 
         function getMount({ requireVisible = false } = {}) {
-            const panel = getNativeInThisVideoPanel();
-            if (!panel) {
-                return null;
-            }
+            const mountedPanel = panelHost()?.parentElement;
+            let bestMount = null;
+            let bestRank = -1;
+            for (const panel of doc.querySelectorAll("ytd-engagement-panel-section-list-renderer")) {
+                if (!isTargetlessNativeParentCandidate(panel)) continue;
+                const content = directChildByID(panel, "content");
+                const tabList = panel.querySelector("chip-bar-view-model [role='tablist'], #subheader [role='tablist'], [role='tablist']");
+                if (!content || !tabList) continue;
 
-            if (requireVisible && !isNativePanelVisible(panel)) {
-                return null;
-            }
+                const titled = nativePanelTitle(panel) === "In this video";
+                if (!titled) {
+                    const kinds = new Set(querySelectorAllSafe(tabList, "button[role='tab'], button, [role='tab']")
+                        .filter((button) => !button.hasAttribute(NATIVE_PANEL_TAB_ATTRIBUTE))
+                        .map((button) => nativeOwnedTabKindFromText(deps.visibleText(button))));
+                    if (!kinds.has("transcript") && !(kinds.has("chapters") && kinds.has("timeline"))) continue;
+                }
 
-            const content = directChildByID(panel, "content");
-            const tabList = panel.querySelector("chip-bar-view-model [role='tablist'], #subheader [role='tablist'], [role='tablist']");
-            if (!content || !tabList) {
-                return null;
+                const visible = isNativePanelVisible(panel);
+                if (!visible && requireVisible) continue;
+                const mount = { panel, content, tabList };
+                // A second shell can appear while the person is using this one.
+                if (visible && panel === mountedPanel) return mount;
+                const nativeOpen = visible && !autoOpenedNativePanels.has(panel);
+                const rank = (nativeOpen ? 4 : visible ? 2 : 0) + (titled ? 1 : 0);
+                if (rank > bestRank) {
+                    bestMount = mount;
+                    bestRank = rank;
+                }
             }
-
-            return {
-                panel,
-                content,
-                tabList,
-            };
+            return bestMount;
         }
 
         function extensionTabKinds() {
@@ -288,39 +254,6 @@
             }
         }
 
-        function isNativeOwnedTabSelected(button) {
-            if (!button || button.hasAttribute(NATIVE_PANEL_TAB_ATTRIBUTE)) {
-                return false;
-            }
-
-            if (button.getAttribute("aria-selected") === "true" || button.getAttribute("aria-pressed") === "true") {
-                return true;
-            }
-
-            const selectedRoot = button.closest?.("[aria-selected='true'], [aria-pressed='true'], [class*='Selected'], [class*='selected']");
-            return Boolean(selectedRoot);
-        }
-
-        function selectedYouTubeTabKind(mount = getMount()) {
-            if (!mount?.tabList) {
-                return state().nativeYouTubeTab || "";
-            }
-
-            const buttons = querySelectorAllSafe(mount.tabList, "button[role='tab'], button, [role='tab']");
-            for (const button of buttons) {
-                if (!isNativeOwnedTabSelected(button)) {
-                    continue;
-                }
-
-                const kind = nativeOwnedTabKindFromText(deps.visibleText(button));
-                if (kind) {
-                    return kind;
-                }
-            }
-
-            return state().nativeYouTubeTab || "";
-        }
-
         function nativeOwnedTabButton(kind, mount = getMount()) {
             if (!kind || !mount?.tabList) {
                 return null;
@@ -345,34 +278,11 @@
                 .some((panel) => nativeOwnedTabKindFromText(nativePanelTitle(panel)) === "chapters");
         }
 
-        function preferredExtensionTab() {
-            const currentState = state();
-            const kinds = extensionTabKinds();
-            if (kinds.includes(currentState.activeTab)) {
-                return currentState.activeTab;
-            }
-
-            if (currentState.nativeExtensionTab && kinds.includes(currentState.nativeExtensionTab)) {
-                return currentState.nativeExtensionTab;
-            }
-
-            return kinds[0] || "";
-        }
-
-        function selectDefaultExtensionTab(mount = getMount()) {
-            const currentState = state();
-            if (currentState.userSelectedTab) {
-                return;
-            }
-
-            const nextTab = preferredExtensionTab();
-            if (!nextTab) {
-                return;
-            }
-
-            currentState.nativeExtensionTab = nextTab;
-            currentState.nativeYouTubeTab = "";
-            currentState.activeTab = nextTab;
+        function selectedExtensionTab() {
+            const tab = state().selectedSidebarTab;
+            if (!tab || extensionTabKinds().includes(tab)) return deps.getExtensionTab();
+            if (transcriptRestorePending && !hasNativeOwnedTab("transcript")) return deps.getExtensionTab();
+            return "";
         }
 
         function showNativePanel(mount) {
@@ -400,19 +310,16 @@
             return isVisible;
         }
 
-        function restoreTranscriptTab(mount) {
-            const currentState = state();
-            if (!currentState.pendingTranscriptTabRestore || doc.hidden) return;
+        function openTranscript(mount) {
             const button = nativeOwnedTabButton("transcript", mount);
-            if (!button?.click || button.disabled || button.getAttribute("aria-disabled") === "true") return;
+            if (!button?.click || button.disabled || button.getAttribute("aria-disabled") === "true") return false;
+            button.click();
+            return true;
+        }
 
-            currentState.pendingTranscriptTabRestore = false;
-            if (isNativeOwnedTabSelected(button)) {
-                clearExtensionTab("transcript");
-            } else {
-                attachNativeOwnedTabListener(mount.tabList);
-                button.click();
-            }
+        function restoreTranscriptTab(mount) {
+            if (!transcriptRestorePending || doc.hidden) return;
+            if (openTranscript(mount)) transcriptRestorePending = false;
         }
 
         function open(mount) {
@@ -437,12 +344,7 @@
                 currentState.nativePanelDismissed = false;
             }
 
-            if (
-                !wasVisible
-                && currentState.userSelectedTab
-                && !currentState.nativeExtensionTab
-                && currentState.nativeYouTubeTab
-            ) {
+            if (!wasVisible && !selectedExtensionTab() && !transcriptRestorePending) {
                 // Transcript and Timeline may move to a sibling engagement
                 // surface. Once a person chooses a YouTube-owned tab, do not
                 // reopen this panel behind YouTube's back during reconciliation.
@@ -455,8 +357,6 @@
             }
 
             restoreTranscriptTab(mount);
-            selectDefaultExtensionTab(mount);
-            syncTabs(mount);
             return true;
         }
 
@@ -543,7 +443,11 @@
             min-height: 0;
         }
 
-        [${NATIVE_PANEL_CONTENT_ACTIVE_ATTRIBUTE}] > :not(#${sidebarHostID}) {
+        #${sidebarHostID}[data-yts-placement="native"][hidden] {
+            display: none !important;
+        }
+
+        [${NATIVE_PANEL_CONTENT_ACTIVE_ATTRIBUTE}] {
             display: none !important;
         }
 
@@ -632,16 +536,9 @@
         }
 
         function clearResync() {
-            for (const timeoutID of nativePanelResyncTimeouts) {
-                win.clearTimeout(timeoutID);
-            }
-            nativePanelResyncTimeouts = [];
-        }
-
-        function clearTabSwitch() {
-            if (nativePanelTabSwitchTimeout !== null) {
-                win.clearTimeout(nativePanelTabSwitchTimeout);
-                nativePanelTabSwitchTimeout = null;
+            if (nativePanelResyncTimeout !== null) {
+                win.clearTimeout(nativePanelResyncTimeout);
+                nativePanelResyncTimeout = null;
             }
         }
 
@@ -658,42 +555,17 @@
                 return;
             }
 
-            host.hidden = !state().nativeExtensionTab;
-            if (host.hidden) {
-                host.setAttribute("hidden", "");
-            } else {
-                host.removeAttribute("hidden");
-            }
-        }
-
-        function syncTabsIfMounted() {
-            const mount = getMount({ requireVisible: true });
-            if (!mount) {
-                return null;
-            }
-
-            return syncTabs(mount);
+            const hidden = !selectedExtensionTab();
+            if (host.hidden !== hidden) host.hidden = hidden;
         }
 
         function scheduleResync() {
             clearResync();
-            const timeoutID = win.setTimeout(() => {
-                nativePanelResyncTimeouts = nativePanelResyncTimeouts.filter((id) => id !== timeoutID);
-                const mount = syncTabsIfMounted();
-                if (mount && panelHost()?.dataset.ytsPlacement === "native") {
-                    syncBodyViewport(mount);
-                }
+            nativePanelResyncTimeout = win.setTimeout(() => {
+                nativePanelResyncTimeout = null;
+                const mount = getMount({ requireVisible: true });
+                if (mount) syncTabs(mount);
             }, NATIVE_PANEL_RESYNC_DELAY_MS);
-            nativePanelResyncTimeouts.push(timeoutID);
-        }
-
-        function scheduleNativeOwnedTabSelection(nativeYouTubeTab = "") {
-            clearResync();
-            clearTabSwitch();
-            nativePanelTabSwitchTimeout = win.setTimeout(() => {
-                nativePanelTabSwitchTimeout = null;
-                clearExtensionTab(nativeYouTubeTab || selectedYouTubeTabKind() || "native");
-            }, 0);
         }
 
         function syncContentVisibility(mount = getMount()) {
@@ -702,15 +574,9 @@
                 activeNativeContent.removeAttribute(NATIVE_PANEL_CONTENT_ACTIVE_ATTRIBUTE);
             }
             activeNativeContent = nextContent;
-            if (!nextContent) {
-                for (const panel of querySelectorAllSafe(doc, `[${NATIVE_PANEL_SIBLING_SUPPRESSED_ATTRIBUTE}]`)) {
-                    panel.removeAttribute(NATIVE_PANEL_SIBLING_SUPPRESSED_ATTRIBUTE);
-                }
-                return;
-            }
-
-            const extensionContentActive = Boolean(state().nativeExtensionTab);
-            nextContent.toggleAttribute(NATIVE_PANEL_CONTENT_ACTIVE_ATTRIBUTE, extensionContentActive);
+            const extensionContentActive = Boolean(nextContent && panelHost()?.parentElement === mount.panel
+                && !state().nativePanelDismissed && selectedExtensionTab());
+            nextContent?.toggleAttribute(NATIVE_PANEL_CONTENT_ACTIVE_ATTRIBUTE, extensionContentActive);
             if (!extensionContentActive) {
                 for (const panel of querySelectorAllSafe(doc, `[${NATIVE_PANEL_SIBLING_SUPPRESSED_ATTRIBUTE}]`)) {
                     panel.removeAttribute(NATIVE_PANEL_SIBLING_SUPPRESSED_ATTRIBUTE);
@@ -718,19 +584,12 @@
                 return;
             }
 
-            // YouTube renders Transcript, Timeline, and native Chapters in
-            // sibling engagement panels. Suppress any currently expanded
-            // sibling with our own CSS marker while extension content is
-            // active, without rewriting YouTube's visibility/hidden state.
+            // YouTube can put its chapter and transcript surfaces in different
+            // wrappers. Keep only the selected extension view visible.
             for (const panel of doc.querySelectorAll("ytd-engagement-panel-section-list-renderer")) {
-                if (panel === mount.panel || panel.parentElement !== mount.panel.parentElement) {
-                    continue;
-                }
-
-                const visibility = panel.getAttribute("visibility") || "";
-                if (!panel.hidden && visibility !== NATIVE_PANEL_VISIBILITY_HIDDEN) {
-                    panel.setAttribute(NATIVE_PANEL_SIBLING_SUPPRESSED_ATTRIBUTE, "");
-                }
+                const suppress = panel !== mount.panel && !panel.contains?.(mount.panel)
+                    && Boolean(nativePanelKind(panel));
+                panel.toggleAttribute(NATIVE_PANEL_SIBLING_SUPPRESSED_ATTRIBUTE, suppress);
             }
         }
 
@@ -775,21 +634,6 @@
             element.style.display = "none";
         }
 
-        function shouldHideNativeOwnedTab(kind) {
-            if (kind === "timeline") {
-                return true;
-            }
-
-            return kind === "chapters"
-                && (
-                    state().timestampsSource === "youtubeChapters"
-                    || state().timestampsSource === "sharedChapters"
-                    || state().nativeChaptersOverridden
-                    || deps.isTimestampChapterDiscoveryPending?.()
-                )
-                && extensionTabKinds().includes("timestamps");
-        }
-
         function syncNativeOwnedTabVisibility(mount = getMount()) {
             if (!mount?.tabList) {
                 restoreHiddenNativeOwnedTabs();
@@ -803,7 +647,7 @@
 
                 const kind = nativeOwnedTabKindFromText(deps.visibleText(button));
                 const container = nativeOwnedTabContainer(button);
-                if (shouldHideNativeOwnedTab(kind)) {
+                if (kind === "chapters" || kind === "timeline") {
                     hideNativeOwnedTabElement(container);
                 } else {
                     restoreHiddenNativeOwnedTab(container);
@@ -816,8 +660,8 @@
                 return;
             }
 
-            const extensionTabActive = Boolean(state().nativeExtensionTab);
-            const selectedNativeTab = extensionTabActive ? "" : state().nativeYouTubeTab;
+            const extensionTabActive = Boolean(selectedExtensionTab());
+            const selectedNativeTab = extensionTabActive ? "" : state().selectedSidebarTab;
             for (const button of querySelectorAllSafe(mount.tabList, "button[role='tab'], button, [role='tab']")) {
                 if (button.hasAttribute(NATIVE_PANEL_TAB_ATTRIBUTE)) {
                     continue;
@@ -879,7 +723,7 @@
             button.addEventListener("click", (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                void handleExtensionTabSelection(kind);
+                deps.selectExtensionTab(kind);
             });
 
             wrapper.append(button);
@@ -974,10 +818,8 @@
             const currentState = state();
             panelCloseLifecycle.begin();
             currentState.nativePanelDismissed = true;
-            currentState.pendingTranscriptTabRestore = false;
-            currentState.userSelectedTab = true;
+            transcriptRestorePending = false;
             clearTranscriptCopyRefresh();
-            clearTabSwitch();
             clearResync();
             clearDismissTimeout();
 
@@ -1025,6 +867,7 @@
         }
 
         function handlePageTranscriptOpenClick(event) {
+            if (!event.isTrusted) return false;
             const descriptionTranscriptSection = event.target?.closest?.(
                 "ytd-video-description-transcript-section-renderer"
             );
@@ -1038,8 +881,7 @@
             }
 
             const mount = getMount();
-            const transcriptButton = nativeOwnedTabButton("transcript", mount);
-            if (!mount || !transcriptButton || !showNativePanel(mount)) {
+            if (!mount || !hasNativeOwnedTab("transcript", mount) || !showNativePanel(mount)) {
                 return false;
             }
 
@@ -1051,19 +893,8 @@
             event.stopPropagation?.();
             event.stopImmediatePropagation?.();
 
-            const currentState = state();
-            clearDismissTimeout();
-            panelCloseLifecycle.reset();
-            currentState.nativePanelDismissed = false;
-            currentState.userSelectedTab = true;
-            if (event.isTrusted) deps.onTabSelected?.("transcript");
-            syncContentVisibility(mount);
-
-            // Keep the current extension ownership in place during the click,
-            // exactly as when the person selects the in-panel Transcript chip.
-            // Its capture listener hands ownership to YouTube on the next turn,
-            // after YouTube has completed the native surface transition.
-            transcriptButton.click?.();
+            selectNativeTab("transcript");
+            openTranscript(mount);
             return true;
         }
 
@@ -1136,8 +967,8 @@
             }
         }
 
-        function scheduleTranscriptCopyRefresh(mount = getMount()) {
-            if (transcriptCopyRefreshTimeout !== null || headerCopyKind(mount) !== "transcript" || deps.transcriptCopyText()) {
+        function scheduleTranscriptCopyRefresh() {
+            if (transcriptCopyRefreshTimeout !== null || headerCopyKind() !== "transcript" || deps.transcriptCopyText()) {
                 return;
             }
 
@@ -1165,18 +996,12 @@
             transcriptCopyRefreshTimeout = win.setTimeout(() => run(0), TRANSCRIPT_COPY_REFRESH_DELAYS_MS[0]);
         }
 
-        function headerCopyKind(mount = getMount()) {
-            const currentState = state();
-            if (currentState.nativeExtensionTab) {
-                return currentState.activeTab;
-            }
-
-            const nativeKind = selectedYouTubeTabKind(mount);
-            return nativeKind === "transcript" ? "transcript" : "";
+        function headerCopyKind() {
+            return selectedExtensionTab() || (state().selectedSidebarTab === "transcript" ? "transcript" : "");
         }
 
         function syncHeaderCopyButton(mount = getMount()) {
-            const copyKind = headerCopyKind(mount);
+            const copyKind = headerCopyKind();
             if (!mount?.panel || !copyKind) {
                 clearTranscriptCopyRefresh();
                 cleanupHeaderActions();
@@ -1223,7 +1048,7 @@
             }
 
             if (copyKind === "transcript" && !canCopy) {
-                scheduleTranscriptCopyRefresh(mount);
+                scheduleTranscriptCopyRefresh();
             } else {
                 clearTranscriptCopyRefresh();
             }
@@ -1231,25 +1056,13 @@
             return button;
         }
 
-        function clearExtensionTab(nativeYouTubeTab = "") {
-            const currentState = state();
-            const nextNativeYouTubeTab = nativeYouTubeTab || selectedYouTubeTabKind();
-            if (!currentState.nativeExtensionTab) {
-                if (nextNativeYouTubeTab) {
-                    currentState.nativeYouTubeTab = nextNativeYouTubeTab;
-                    currentState.userSelectedTab = true;
-                    syncTabs();
-                    syncPanelHostVisibility();
-                    scheduleResync();
-                }
-                return;
-            }
-
-            currentState.nativeExtensionTab = "";
-            currentState.nativeYouTubeTab = nextNativeYouTubeTab;
-            currentState.userSelectedTab = true;
-            syncTabs();
-            syncPanelHostVisibility();
+        function selectNativeTab(kind) {
+            if (!deps.selectTab(kind)) return;
+            clearDismissTimeout();
+            panelCloseLifecycle.reset();
+            state().nativePanelDismissed = false;
+            // Let YouTube finish handling the native click. The callback only
+            // paints the current choice, even if another click has since arrived.
             scheduleResync();
         }
 
@@ -1267,17 +1080,21 @@
                 }
 
                 const extensionKind = target.getAttribute(NATIVE_PANEL_TAB_ATTRIBUTE);
-                if (extensionKind) {
+                const nativeKind = extensionKind ? "" : nativeOwnedTabKindFromText(deps.visibleText(target));
+                const openCompactChapters = event.isTrusted && nativeKind === "chapters"
+                    && deps.canUseNativePanel?.() !== false;
+                if (extensionKind || openCompactChapters) {
                     event.preventDefault();
                     event.stopPropagation();
                     event.stopImmediatePropagation?.();
-                    void handleExtensionTabSelection(extensionKind);
+                    deps.selectExtensionTab(extensionKind || "timestamps");
                     return;
                 }
 
-                const nativeKind = nativeOwnedTabKindFromText(deps.visibleText(target));
-                if (nativeKind === "transcript" && event.isTrusted) deps.onTabSelected?.(nativeKind);
-                scheduleNativeOwnedTabSelection(nativeKind);
+                // Background transcript fetches do not change the selected view.
+                if (event.isTrusted && (nativeKind === "transcript" || nativeKind === "timeline")) {
+                    selectNativeTab(nativeKind);
+                }
             }, true);
         }
 
@@ -1298,6 +1115,7 @@
             cleanupTabs(mount.tabList);
             attachNativeOwnedTabListener(mount.tabList);
 
+            const activeExtensionTab = selectedExtensionTab();
             const desiredKinds = extensionTabKinds();
             const desired = new Set(desiredKinds);
             for (const wrapper of Array.from(mount.tabList.querySelectorAll(`[${NATIVE_PANEL_TAB_WRAPPER_ATTRIBUTE}]`))) {
@@ -1319,7 +1137,7 @@
                 }
 
                 const currentState = state();
-                const selected = currentState.nativeExtensionTab === kind;
+                const selected = activeExtensionTab === kind;
                 setTextContentIfChanged(button, tabLabel(kind));
                 setAttributeIfChanged(button, "aria-label", tabAriaLabel(kind));
                 setAttributeIfChanged(button, "aria-selected", selected ? "true" : "false");
@@ -1330,31 +1148,10 @@
             syncNativeOwnedTabVisibility(mount);
             syncNativeOwnedTabSelectionAppearance(mount);
             syncContentVisibility(mount);
+            syncPanelHostVisibility();
             syncBodyViewport(mount);
             syncHeaderCopyButton(mount);
             return mount;
-        }
-
-        async function handleExtensionTabSelection(kind) {
-            clearTabSwitch();
-            const currentState = state();
-            clearDismissTimeout();
-            currentState.activeTab = kind;
-            currentState.nativeExtensionTab = kind;
-            currentState.nativeYouTubeTab = "";
-            currentState.nativePanelDismissed = false;
-            currentState.userSelectedTab = true;
-            deps.onTabSelected?.(kind);
-            deps.render();
-            syncTabs();
-            scheduleResync();
-
-            if (kind === "timestamps") {
-                await deps.maybeGenerateTimestamps();
-                return;
-            }
-
-            await deps.maybeGenerateSummary();
         }
 
         function syncBodyViewport(mount = getMount()) {
@@ -1399,7 +1196,6 @@
             cleanupHeaderActions,
             cleanupTabs,
             clearResync,
-            clearTabSwitch,
             clearDismissTimeout,
             clearTranscriptCopyRefresh,
             extensionTabKinds,
@@ -1410,10 +1206,11 @@
             handlePagePanelCloseClick,
             handlePageTranscriptOpenClick,
             open,
-            scheduleResync,
             scheduleTranscriptCopyRefresh,
-            selectExtensionTab: handleExtensionTabSelection,
-            selectDefaultExtensionTab,
+            openTranscript,
+            selectedExtensionTab,
+            restoreTranscriptOnMount: (pending) => { transcriptRestorePending = pending; },
+            cancelTranscriptRestore: () => { transcriptRestorePending = false; },
             syncBodyViewport,
             syncContentVisibility,
             syncHeaderCopyButton,

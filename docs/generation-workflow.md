@@ -1,6 +1,6 @@
 # Generation workflow
 
-Version 1.28/build 14. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
+Version 1.29/build 15. The official ChatGPT plan-usage preview is preserved separately as described in [ChatGPT integration](chatgpt-integration.md).
 
 ## 1. Open a supported video
 

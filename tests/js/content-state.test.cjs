@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 
 const {
     createNavigationTransitionCoordinator,
@@ -16,6 +19,200 @@ function deferred() {
     });
     return { promise, resolve };
 }
+
+const sidebarSource = fs.readFileSync(path.resolve(
+    __dirname,
+    "../../YouTube Timestamps and Summaries Extension/Resources/content.js",
+), "utf8");
+
+test("only one sidebar controller starts per document across separate script contexts", () => {
+    const startup = sidebarSource.slice(
+        sidebarSource.indexOf("const sidebarInstanceCheck"),
+        sidebarSource.indexOf("let panelHost = null;"),
+    );
+    const initialise = (document, registerController) => vm.runInNewContext(
+        `(() => { ${startup}\nregisterController(); })();`,
+        { Event, document, registerController },
+    );
+    const document = new EventTarget();
+    const starts = [];
+    initialise(document, () => starts.push("first"));
+    initialise(document, () => starts.push("second"));
+    initialise(document, () => starts.push("third"));
+    initialise(new EventTarget(), () => starts.push("new document"));
+    assert.deepEqual(starts, ["first", "new document"]);
+});
+
+test("chapter clicks update playback time without triggering video navigation reconciliation", () => {
+    const controls = require("../../YouTube Timestamps and Summaries Extension/Resources/page-controls.js");
+    const watchURL = "https://www.youtube.com/watch?v=NBroYHAz25s&list=example";
+    const nextVideoURL = "https://www.youtube.com/watch?v=9mFfyMWGKiw&list=example";
+    const navigations = [];
+    const video = { currentTime: 0, readyState: 1 };
+    const location = { href: watchURL };
+    const historyState = { fromFeed: true };
+    const history = {
+        state: historyState,
+        replaceState(state, _title, url) {
+            assert.equal(state, historyState);
+            location.href = String(url);
+        },
+    };
+    const context = vm.createContext({
+        URL,
+        window: { location, history, setTimeout() {} },
+        document: { querySelector: (selector) => selector === "video" ? video : null },
+        lastObservedURL: watchURL,
+        currentVideoKey: "NBroYHAz25s",
+        getVideoKey: () => new URL(location.href).searchParams.get("v"),
+        scheduleActiveChapterSync() {},
+        navigationTransition: { shouldHoldUI: () => false },
+        handleNavigationChange: () => navigations.push(location.href),
+    });
+    vm.runInContext([
+        sidebarSource.slice(sidebarSource.indexOf("function buildTimestampHref("), sidebarSource.indexOf("async function reconcilePanel(")),
+        sidebarSource.slice(sidebarSource.indexOf("function checkForNavigationURLChange("), sidebarSource.indexOf("async function init(")),
+    ].join("\n"), context);
+
+    const chapter = {
+        matches: (selector) => selector === "[data-seconds]",
+        getAttribute: () => "94",
+    };
+    const clickChapter = controls.createPageControlHandler({ jumpToTime: context.jumpToTime });
+    assert.equal(clickChapter({ target: chapter, preventDefault() {}, stopPropagation() {} }), true);
+    assert.equal(video.currentTime, 94);
+    assert.equal(location.href, `${watchURL}&t=94s`);
+    context.checkForNavigationURLChange();
+    assert.deepEqual(navigations, []);
+
+    location.href = nextVideoURL;
+    context.jumpToTime(16);
+    assert.equal(video.currentTime, 94);
+    context.checkForNavigationURLChange();
+    assert.deepEqual(navigations, [nextVideoURL]);
+});
+
+test("visibility schedules one sidebar reconciliation and window focus only checks settings", () => {
+    const calls = [];
+    const document = { hidden: false };
+    const state = { statusChecking: false };
+    const context = vm.createContext({
+        document,
+        state,
+        window: { location: { href: "watch" } },
+        lastObservedURL: "watch",
+        navigationTransition: { shouldHoldUI: () => false },
+        isWatchPage: () => true,
+        refreshStatusInBackground: () => { calls.push("status"); state.statusChecking = true; },
+        refreshChapterPreference: () => calls.push("preference"),
+        scheduleNativePanelRefresh: () => calls.push("reconcile"),
+    });
+    vm.runInContext(sidebarSource.slice(
+        sidebarSource.indexOf("function handlePageVisibility("),
+        sidebarSource.indexOf("function rememberNavigationData("),
+    ), context);
+
+    context.handlePageVisibility();
+    context.refreshVisibleProviderStatus();
+    assert.deepEqual(calls, ["reconcile", "status", "preference"]);
+
+    document.hidden = true;
+    state.statusChecking = false;
+    context.handlePageVisibility();
+    assert.deepEqual(calls, ["reconcile", "status", "preference"]);
+
+    document.hidden = false;
+    context.handlePageVisibility();
+    assert.deepEqual(calls, ["reconcile", "status", "preference", "reconcile", "status"]);
+    assert.match(sidebarSource, /addEventListener\("focus", refreshVisibleProviderStatus\)/);
+});
+
+test("an unchanged Summary keeps its rendered nodes while native tab updates still run", () => {
+    const writes = [];
+    let activeContent = "Original summary";
+    let tabSyncs = 0;
+    const root = { set innerHTML(markup) { writes.push(markup); } };
+    const context = vm.createContext({
+        panelHost: { shadowRoot: root, hidden: false, dataset: { ytsPlacement: "native" } },
+        extensionBodyTab: () => "summary",
+        renderedPanelMarkup: new WeakMap(),
+        nativePanel: {
+            selectedExtensionTab: () => "summary",
+            syncTabs: () => { tabSyncs += 1; },
+        },
+        attachPanelControlListeners() {},
+        requestAnimationFrame() {},
+        renderActiveContent: () => activeContent,
+        captureRenderScrollState: () => null,
+        restoreRenderScrollState() {},
+        syncActiveChapterTracker() {},
+    });
+    vm.runInContext(sidebarSource.slice(
+        sidebarSource.indexOf("function render(nativeMount)"),
+        sidebarSource.indexOf("async function performChapterPreferenceRefresh("),
+    ), context);
+
+    context.render();
+    context.render();
+    assert.equal(writes.length, 1);
+    assert.equal(tabSyncs, 2);
+
+    activeContent = "Updated summary";
+    context.render();
+    assert.equal(writes.length, 2);
+    assert.match(writes[1], /Updated summary/);
+});
+
+test("reconciliation keeps the same Chapters host beside YouTube's current content", async () => {
+    const calls = [];
+    const host = { dataset: { ytsPlacement: "native" } };
+    const makeContents = (panel) => ({
+        after(child) {
+            child.parentElement = panel;
+            child.previousElementSibling = this;
+        },
+    });
+    const mount = { panel: {} };
+    mount.content = makeContents(mount.panel);
+    mount.content.after(host);
+    const state = { selectedSidebarTab: "timestamps", timestampsSource: "generated" };
+    const context = vm.createContext({
+        state,
+        panelHost: host,
+        isWatchPage: () => true,
+        currentVideoKey: "video",
+        getVideoKey: () => "video",
+        syncActiveChapterTracker() {},
+        sharedChapterLookup: { cancelExcept() {} },
+        applyPreferredChapters: () => false,
+        prefetchSharedChapters() {},
+        getPanelHosts: () => [host],
+        nativePanel: { getMount: () => mount, syncTabs: () => calls.push("sync") },
+        getPanelMount: () => ({ type: "native", target: mount.panel, nativeMount: mount }),
+        render: () => calls.push("render"),
+        autogenerateAnalysisInBackground() {},
+    });
+    vm.runInContext([
+        sidebarSource.slice(sidebarSource.indexOf("function isPanelPlaced("), sidebarSource.indexOf("function removePanel(")),
+        sidebarSource.slice(sidebarSource.indexOf("async function reconcilePanel("), sidebarSource.indexOf("async function ensurePanel(")),
+    ].join("\n"), context);
+
+    await context.reconcilePanel();
+    assert.deepEqual(calls, ["sync"]);
+
+    host.previousElementSibling = {};
+    await context.reconcilePanel();
+    assert.deepEqual(calls, ["sync", "sync"]);
+
+    mount.panel = {};
+    mount.content = makeContents(mount.panel);
+    await context.reconcilePanel();
+    assert.equal(context.panelHost, host);
+    assert.equal(host.parentElement, mount.panel);
+    assert.equal(host.previousElementSibling, mount.content);
+    assert.equal(state.timestampsSource, "generated");
+    assert.deepEqual(calls, ["sync", "sync", "render"]);
+});
 
 test("failed status refresh preserves the last valid capabilities and settings", () => {
     const previous = {
@@ -246,7 +443,7 @@ test("panel shows a neutral checking state until a definitive provider status ar
     assert.match(contentSource, /statusKnown: false,/);
     assert.match(
         contentSource,
-        /function renderActiveContent\(\) \{[\s\S]{0,700}if \(statusGatesActiveTab && !state\.statusKnown\) \{\s*return renderStatusPendingState\(\);/,
+        /function renderActiveContent\(tab\) \{[\s\S]{0,700}if \(statusGatesActiveTab && !state\.statusKnown\) \{\s*return renderStatusPendingState\(\);/,
     );
     assert.match(contentSource, /Checking provider status\.\.\./);
     assert.match(contentSource, /data-retry-status>Try Again</);

@@ -53,6 +53,12 @@ if (!supportedPath) {
     return;
 }
 
+// Safari can inject the watch script more than once into the same document.
+// A DOM event also checks for an existing controller in another script world.
+const sidebarInstanceCheck = new Event("youtube-timestamps-sidebar-instance-check", { cancelable: true });
+if (!document.dispatchEvent(sidebarInstanceCheck)) return;
+document.addEventListener(sidebarInstanceCheck.type, (event) => event.preventDefault());
+
 let panelHost = null;
 let currentVideoKey = null;
 let lastObservedURL = window.location.href;
@@ -144,6 +150,7 @@ let state = {
     // panel shows a neutral checking state instead of "not available".
     statusKnown: false,
     chapterPreferenceKnown: false,
+    chapterPreference: "preferShared",
     statusChecking: false,
     timestampsAvailable: false,
     summaryAvailable: false,
@@ -152,15 +159,9 @@ let state = {
         modelID: "gpt-6-luna",
         summaryEngine: "selectedModel",
         generateSummariesAutomatically: true,
-        chapterPreference: "preferShared",
     },
-    activeTab: "timestamps",
-    nativeExtensionTab: "",
-    nativeYouTubeTab: "",
-    pendingTranscriptTabRestore: false,
+    selectedSidebarTab: "",
     nativePanelDismissed: false,
-    userSelectedTab: false,
-    nativeChaptersOverridden: false,
     generatedChaptersFailure: "",
     timestampsText: "",
     timestampsSource: "",
@@ -238,6 +239,7 @@ let activeChapterVideoElement = null;
 let activeChapterSyncFrame = null;
 let chapterSourceFooterRefreshFrame = null;
 const wiredPanelRoots = new WeakSet();
+const renderedPanelMarkup = new WeakMap();
 
 const nativePanel = globalThis.YouTubeTimestampsNativePanel.createNativePanelController({
     document,
@@ -260,16 +262,14 @@ const nativePanel = globalThis.YouTubeTimestampsNativePanel.createNativePanelCon
     transcriptCopyText,
     prefetchTranscriptForCopy,
     copyHeaderResult,
-    isTimestampChapterDiscoveryPending,
     canUseNativePanel: () => nativePanelContentAvailable(),
-    render,
-    onTabSelected: rememberSidebarTab,
-    maybeGenerateTimestamps,
-    maybeGenerateSummary,
+    getExtensionTab: extensionBodyTab,
+    selectTab: selectSidebarTab,
+    selectExtensionTab: (kind) => { void handleTabSelection(kind); },
 });
 
 const handlePanelControlClick = globalThis.YouTubeTimestampsPageControls.createPageControlHandler({
-    selectNativeTab: (kind) => { void nativePanel.selectExtensionTab(kind); },
+    selectNativeTab: (kind) => { void handleTabSelection(kind); },
     copyNativeResult: () => { void copyHeaderResult(); },
     selectSidebarTab: (kind) => { void handleTabSelection(kind); },
     copySidebarResult: () => { void copyActiveResult(); },
@@ -422,6 +422,11 @@ function defaultActiveTab() {
     }
 
     return defaultGenerationTab(currentGenerationStatus());
+}
+
+function extensionBodyTab() {
+    const tab = state.selectedSidebarTab;
+    return tab === "timestamps" || tab === "summary" ? tab : defaultActiveTab();
 }
 
 function generationSelection(kind) {
@@ -908,22 +913,22 @@ function chapterSourceOverride(videoKey = watchVideoKey()) {
     return sidebarSelection(videoKey)?.["chapter-source"] || "";
 }
 
-function rememberSidebarTab(kind) {
+function selectSidebarTab(kind) {
+    const savedTab = kind === "timestamps" || kind === "summary" || kind === "transcript";
+    if (!savedTab && kind !== "timeline") return false;
     const videoKey = watchVideoKey();
-    if (!videoKey || videoKey !== currentVideoKey) return;
-    state.pendingTranscriptTabRestore = false;
-    rememberSidebarSelection(videoKey, "sidebar-tab", kind);
+    if (!videoKey || videoKey !== currentVideoKey) return false;
+    state.selectedSidebarTab = kind;
+    nativePanel.cancelTranscriptRestore();
+    if (savedTab) {
+        rememberSidebarSelection(videoKey, "sidebar-tab", kind);
+    }
+    return true;
 }
 
 function restoreSidebarTab(videoKey) {
-    const tab = sidebarSelection(videoKey)?.["sidebar-tab"];
-    if (tab === "transcript") {
-        state.pendingTranscriptTabRestore = true;
-    } else if (tab) {
-        state.activeTab = tab;
-        state.nativeExtensionTab = tab;
-        state.userSelectedTab = true;
-    }
+    state.selectedSidebarTab = sidebarSelection(videoKey)?.["sidebar-tab"] || "";
+    nativePanel.restoreTranscriptOnMount(state.selectedSidebarTab === "transcript");
 }
 
 function nativeChapterDetection(videoKey = currentVideoKey || getVideoKey() || "") {
@@ -1127,16 +1132,6 @@ function nativePanelContentAvailable(videoKey = currentVideoKey || getVideoKey()
         );
 }
 
-function shouldGenerateChaptersInsteadOfNative(videoKey = currentVideoKey || getVideoKey() || "") {
-    const override = chapterSourceOverrideDecision(videoKey);
-    return override === "generated" || (!override && state.settings.chapterPreference === "alwaysGenerate"
-        && generatedChapterStatus(videoKey) === "available");
-}
-
-function chapterPreferenceReady() {
-    return state.chapterPreferenceKnown || state.statusKnown || Boolean(state.statusError);
-}
-
 function chapterGenerationSurfaceAvailable(videoKey) {
     return transcriptOrchestrator.hasAvailableTranscript(videoKey)
         || (Boolean(nativePanel.getMount()) && nativePanelContentAvailable(videoKey));
@@ -1164,8 +1159,8 @@ function chapterSourceOverrideDecision(videoKey) {
 function chapterSourceDecision(videoKey) {
     const override = chapterSourceOverrideDecision(videoKey);
     if (override) return override;
-    if (!chapterPreferenceReady()) return "pending";
-    const preference = normalizedChapterPreference(state.settings.chapterPreference);
+    if (!state.chapterPreferenceKnown) return "pending";
+    const preference = state.chapterPreference;
     const generatedStatus = preference === "alwaysGenerate" ? generatedChapterStatus(videoKey) : undefined;
     const useExisting = preference !== "alwaysGenerate" || generatedStatus === "unavailable";
     return chapterState.preferredChapterSource({
@@ -1187,13 +1182,8 @@ function isTimestampChapterDiscoveryPending(videoKey = currentVideoKey || getVid
         && shouldWaitForChapterDiscovery(videoKey);
 }
 
-function syncGeneratedChapterOverrideState(videoKey = currentVideoKey || getVideoKey() || "") {
-    state.nativeChaptersOverridden = shouldGenerateChaptersInsteadOfNative(videoKey);
-}
-
 function applyPreferredChapters(videoKey = watchVideoKey()) {
     if (!videoKey || videoKey !== currentVideoKey || videoKey !== watchVideoKey()) return false;
-    syncGeneratedChapterOverrideState(videoKey);
     if (state.timestampsText) return false;
 
     const source = chapterSourceDecision(videoKey);
@@ -1209,8 +1199,8 @@ function applyPreferredChapters(videoKey = watchVideoKey()) {
 }
 
 function prefetchSharedChapters(videoKey = watchVideoKey()) {
-    if (!videoKey || videoKey !== watchVideoKey() || document.hidden || !chapterPreferenceReady()) return null;
-    const preference = normalizedChapterPreference(state.settings.chapterPreference);
+    if (!videoKey || videoKey !== watchVideoKey() || document.hidden || !state.chapterPreferenceKnown) return null;
+    const preference = state.chapterPreference;
     if (!state.timestampsText && chapterSourceOverride(videoKey) !== "shared") {
         if (chapterSourceOverrideDecision(videoKey)) return null;
         if (preference === "alwaysGenerate" && generatedChapterStatus(videoKey) !== "unavailable") return null;
@@ -1236,7 +1226,7 @@ function prefetchSharedChapters(videoKey = watchVideoKey()) {
 
 function beginGeneratedChapterFallback(videoKey, kind) {
     if (kind !== "timestamps" || videoKey !== watchVideoKey()
-        || state.settings.chapterPreference !== "alwaysGenerate" || chapterSourceOverrideDecision(videoKey)) return;
+        || state.chapterPreference !== "alwaysGenerate" || chapterSourceOverrideDecision(videoKey)) return;
     state.generatedChaptersFailure = "unavailable";
     if (applyPreferredChapters(videoKey)) scheduleNativePanelRefresh();
     prefetchSharedChapters(videoKey);
@@ -1251,13 +1241,6 @@ function applyReusedChapters(videoKey, chapters, source, author) {
     state.isLoading.timestamps = false;
     state.generationDurationsMs.timestamps = 0;
     state.generationEngineLabels.timestamps = author;
-    if (!state.userSelectedTab) {
-        state.activeTab = "timestamps";
-        const nativeMount = nativePanel.getMount();
-        if (nativeMount) {
-            nativePanel.selectDefaultExtensionTab(nativeMount);
-        }
-    }
     if (wasGeneratingTimestamps) {
         state.generationIDs.timestamps += 1;
     }
@@ -2140,7 +2123,14 @@ function nativeTranscriptSectionOpenButtons() {
     );
 }
 
-async function openNativeTranscriptPanel(kind) {
+function openNativeTranscriptPanel(kind) {
+    const mount = nativePanel.getMount();
+    if (mount) {
+        // Use the existing chip. Opening the description command can replace
+        // the integrated shell or reopen a panel the person already closed.
+        return Boolean(nativePanel.getMount({ requireVisible: true }) && nativePanel.openTranscript(mount));
+    }
+
     // Some YouTube builds leave an empty transcript-section shell on live or
     // captionless videos. The shell alone is not evidence of a transcript, so
     // only an explicitly transcript-labelled control can authorize a click.
@@ -2162,6 +2152,7 @@ async function openNativeTranscriptPanel(kind) {
 
 async function readNativeTranscriptPanelWithWait(videoKey, kind, label) {
     for (let attempt = 0; attempt < 10; attempt += 1) {
+        if (videoKey !== getVideoKey() || navigationTransition.shouldHoldUI()) return null;
         const transcript = readNativeTranscriptPanel();
         if (transcript) {
             rememberTranscript(videoKey, transcript);
@@ -2175,6 +2166,7 @@ async function readNativeTranscriptPanelWithWait(videoKey, kind, label) {
 }
 
 async function tryNativeTranscriptPanel(videoKey, kind, { allowOpen = true } = {}) {
+    if (videoKey !== getVideoKey() || navigationTransition.shouldHoldUI()) return null;
     const existingTranscript = readNativeTranscriptPanel();
     if (existingTranscript) {
         rememberTranscript(videoKey, existingTranscript);
@@ -2182,11 +2174,11 @@ async function tryNativeTranscriptPanel(videoKey, kind, { allowOpen = true } = {
         return existingTranscript;
     }
 
-    if (!allowOpen) {
+    if (!allowOpen || state.nativePanelDismissed) {
         return null;
     }
 
-    if (await openNativeTranscriptPanel(kind)) {
+    if (openNativeTranscriptPanel(kind)) {
         const openedTranscript = await readNativeTranscriptPanelWithWait(videoKey, kind, "ready from YouTube transcript panel");
         if (openedTranscript) {
             return openedTranscript;
@@ -2457,10 +2449,7 @@ function prefetchTranscript(videoKey = watchVideoKey(), {
 }
 
 function prefetchTranscriptForCopy() {
-    return prefetchTranscript(watchVideoKey(), {
-        allowNativePanelOpen: true,
-        force: true,
-    });
+    return prefetchTranscript(watchVideoKey(), { force: true });
 }
 
 function unavailableMessage(kind) {
@@ -2487,21 +2476,6 @@ function getLiveChatBlock() {
 
 function getPanelHosts() {
     return SIDEBAR_HOST_IDS.flatMap((hostID) => Array.from(document.querySelectorAll(`#${hostID}`)));
-}
-
-function dedupePanelHosts(preferredHost = panelHost) {
-    const hosts = getPanelHosts();
-    const keeper = preferredHost && hosts.includes(preferredHost)
-        ? preferredHost
-        : hosts[0] ?? null;
-
-    for (const host of hosts) {
-        if (host !== keeper) {
-            host.remove();
-        }
-    }
-
-    return keeper;
 }
 
 function clearVideoDiscoveryTimeouts() {
@@ -2562,8 +2536,7 @@ function nativePanelDiscoveryPending() {
     return Boolean(currentVideoKey) && Date.now() < nativePanelDiscoveryDeadline;
 }
 
-function getPanelMount() {
-    const nativeMount = nativePanel.getMount();
+function getPanelMount(nativeMount) {
     if (nativeMount) {
         // Placement and chapter-source discovery are independent. Mount the
         // unified surface as soon as YouTube's shell and positive analysis
@@ -2572,7 +2545,7 @@ function getPanelMount() {
         if (nativePanel.open(nativeMount)) {
             return {
                 type: "native",
-                target: nativeMount.content,
+                target: nativeMount.panel,
                 nativeMount,
             };
         }
@@ -2638,7 +2611,7 @@ function isPanelPlaced(mount) {
     }
 
     if (mount.type === "native") {
-        return mount.target.contains(panelHost);
+        return panelHost.parentElement === mount.target;
     }
 
     const liveChat = getLiveChatBlock();
@@ -2657,8 +2630,9 @@ function placePanelHost(mount) {
 
     panelHost.dataset.ytsPlacement = mount.type;
     if (mount.type === "native") {
-        mount.target.append(panelHost);
-        nativePanel.syncTabs(mount.nativeMount);
+        // YouTube can disable input on its content while keeping the shell open.
+        // Keep extension controls outside that subtree.
+        mount.nativeMount.content.after(panelHost);
         return;
     }
 
@@ -2673,7 +2647,6 @@ function placePanelHost(mount) {
 
 function removePanel({ preserveNativeControls = false } = {}) {
     detachActiveChapterTracker();
-    nativePanel.clearTabSwitch();
     nativePanel.clearResync();
     panelHost?.remove();
     for (const host of getPanelHosts()) {
@@ -2701,14 +2674,10 @@ function removeStandalonePanels() {
 function resetPanelState() {
     state.generatedChaptersFailure = "";
     nativePanel.clearTranscriptCopyRefresh();
-    nativePanel.clearTabSwitch();
     nativePanel.clearResync();
-    state.activeTab = defaultActiveTab();
-    state.nativeExtensionTab = "";
-    state.nativeYouTubeTab = "";
-    state.pendingTranscriptTabRestore = false;
+    nativePanel.cancelTranscriptRestore();
+    state.selectedSidebarTab = "";
     state.nativePanelDismissed = false;
-    state.userSelectedTab = false;
     state.timestampsText = "";
     state.timestampsSource = "";
     state.summaryText = "";
@@ -2750,7 +2719,6 @@ function resetPanelState() {
         timestamps: false,
         summary: false,
     };
-    syncGeneratedChapterOverrideState();
 }
 
 function cleanupNonWatchPage() {
@@ -2936,7 +2904,7 @@ function chapterSourceSwitch(kind) {
     const currentSource = DISPLAYED_CHAPTER_SOURCES[state.timestampsSource];
     if (!videoKey || videoKey !== currentVideoKey || !currentSource) return null;
     const hasCachedGeneratedChapters = Boolean(cachedGenerationResult(videoKey, "timestamps")?.text);
-    const next = chapterState.nextChapterSource(state.settings.chapterPreference, currentSource, {
+    const next = chapterState.nextChapterSource(state.chapterPreference, currentSource, {
         native: nativeChapterDetectionStatus(videoKey),
         shared: sharedChapterLookup.status(videoKey),
         generated: hasCachedGeneratedChapters || canGenerateTimestamps()
@@ -3078,7 +3046,7 @@ async function copyResult(kind) {
 }
 
 async function copyActiveResult() {
-    await copyResult(state.activeTab);
+    await copyResult(extensionBodyTab());
 }
 
 async function copyHeaderResult() {
@@ -3363,14 +3331,14 @@ function resultScrollSurface(root) {
         || root.querySelector(".body > .surface");
 }
 
-function renderActiveContent() {
-    if (state.activeTab === "timestamps" && isTimestampChapterDiscoveryPending()) {
+function renderActiveContent(tab) {
+    if (tab === "timestamps" && isTimestampChapterDiscoveryPending()) {
         return renderTimestampChapterDiscoveryState();
     }
-    const showChaptersConnection = state.activeTab === "timestamps" && !canGenerateTimestamps()
+    const showChaptersConnection = tab === "timestamps" && !canGenerateTimestamps()
         && !state.timestampsText && !state.errors?.timestamps;
     const statusGatesActiveTab = showChaptersConnection
-        || (state.activeTab === "summary" && (
+        || (tab === "summary" && (
             !canGenerateSummary()
             || (state.settings.summaryEngine === "appleIntelligence" && !state.appleIntelligenceAvailable)
         ));
@@ -3382,19 +3350,19 @@ function renderActiveContent() {
         return renderProviderConnectionState();
     }
 
-    if (state.activeTab === "summary" && !canGenerateSummary()) {
+    if (tab === "summary" && !canGenerateSummary()) {
         return renderSummaryUnavailableState();
     }
 
-    if (state.activeTab === "summary" && state.settings.summaryEngine === "appleIntelligence" && !state.appleIntelligenceAvailable) {
+    if (tab === "summary" && state.settings.summaryEngine === "appleIntelligence" && !state.appleIntelligenceAvailable) {
         return renderConnectionState("Apple Intelligence is not available on this Mac.");
     }
 
-    if (isTimestampTab(state.activeTab)) {
-        return renderTimestampsResult(state.activeTab);
+    if (isTimestampTab(tab)) {
+        return renderTimestampsResult(tab);
     }
 
-    return renderSummaryResult(state.activeTab);
+    return renderSummaryResult(tab);
 }
 
 function captureRenderScrollState(root) {
@@ -3404,14 +3372,13 @@ function captureRenderScrollState(root) {
     }
 
     return {
-        activeTab: state.activeTab,
         scrollTop: surface.scrollTop,
         scrollLeft: surface.scrollLeft,
     };
 }
 
 function restoreRenderScrollState(root, scrollState) {
-    if (!scrollState || scrollState.activeTab !== state.activeTab) {
+    if (!scrollState) {
         return;
     }
 
@@ -3433,8 +3400,9 @@ function attachPanelControlListeners(root) {
     root.addEventListener("click", handlePanelControlClick, true);
 }
 
-function render() {
+function render(nativeMount) {
     if (!panelHost) {
+        nativePanel.syncTabs(nativeMount);
         return;
     }
 
@@ -3445,19 +3413,14 @@ function render() {
     attachPanelControlListeners(root);
 
     const nativePanelMode = panelHost.dataset.ytsPlacement === "native";
-    if (nativePanelMode && state.nativeExtensionTab && !nativePanel.extensionTabKinds().includes(state.nativeExtensionTab)) {
-        state.nativeExtensionTab = "";
-    }
-
-    panelHost.hidden = nativePanelMode && !state.nativeExtensionTab;
-    if (panelHost.hidden) {
-        nativePanel.syncTabs();
+    if (nativePanelMode && !nativePanel.selectedExtensionTab()) {
+        nativePanel.syncTabs(nativeMount);
         return;
     }
+    if (!nativePanelMode && panelHost.hidden) panelHost.hidden = false;
 
-    const scrollState = captureRenderScrollState(root);
-
-    root.innerHTML = `
+    const tab = extensionBodyTab();
+    const markup = `
         <style>
             :host {
                 all: initial;
@@ -3864,7 +3827,7 @@ function render() {
         <div class="wrap native-wrap">
             <div class="native-panel">
                 <div class="native-body">
-                    ${renderActiveContent()}
+                    ${renderActiveContent(tab)}
                 </div>
             </div>
         </div>
@@ -3875,14 +3838,14 @@ function render() {
                     <div class="tabs">
                         <div class="tab-row">
                             <button
-                                class="tab ${state.activeTab === "timestamps" ? "active" : ""}"
+                                class="tab ${tab === "timestamps" ? "active" : ""}"
                                 data-tab="timestamps"
                                 aria-busy="${state.isLoading.timestamps ? "true" : "false"}"
                             >
                                 ${escapeHTML(buttonLabel("timestamps"))}
                             </button>
                             <button
-                                class="tab ${state.activeTab === "summary" ? "active" : ""}"
+                                class="tab ${tab === "summary" ? "active" : ""}"
                                 data-tab="summary"
                                 aria-busy="${state.isLoading.summary ? "true" : "false"}"
                             >
@@ -3893,36 +3856,75 @@ function render() {
                     <button
                         class="copy-button"
                         data-copy-active
-                        data-copied="${state.copyFeedback[state.activeTab] ? "true" : "false"}"
-                        aria-label="${escapeHTML(copyButtonLabel(state.activeTab))}"
-                        title="${escapeHTML(copyButtonLabel(state.activeTab))}"
-                        ${hasCopyText(state.activeTab) ? "" : "disabled"}
+                        data-copied="${state.copyFeedback[tab] ? "true" : "false"}"
+                        aria-label="${escapeHTML(copyButtonLabel(tab))}"
+                        title="${escapeHTML(copyButtonLabel(tab))}"
+                        ${hasCopyText(tab) ? "" : "disabled"}
                     >
-                        ${copyIcon(Boolean(state.copyFeedback[state.activeTab]))}
+                        ${copyIcon(Boolean(state.copyFeedback[tab]))}
                     </button>
                 </div>
-                ${state.copyErrors[state.activeTab]
-                    ? `<div class="copy-error" role="status">${escapeHTML(state.copyErrors[state.activeTab])}</div>`
+                ${state.copyErrors[tab]
+                    ? `<div class="copy-error" role="status">${escapeHTML(state.copyErrors[tab])}</div>`
                     : ""}
                 <div class="body">
-                    ${renderActiveContent()}
+                    ${renderActiveContent(tab)}
                 </div>
             </div>
         </div>
         `}
     `;
 
-    if (nativePanelMode) {
-        nativePanel.syncTabs();
-        requestAnimationFrame(() => nativePanel.syncBodyViewport());
+    const previous = renderedPanelMarkup.get(root);
+    const changed = previous?.markup !== markup;
+    const scrollState = changed && previous?.tab === tab ? captureRenderScrollState(root) : null;
+    if (changed) {
+        root.innerHTML = markup;
+        renderedPanelMarkup.set(root, { markup, tab });
     }
 
-    restoreRenderScrollState(root, scrollState);
-    syncActiveChapterTracker();
+    if (nativePanelMode) {
+        nativePanel.syncTabs(nativeMount);
+        if (changed) requestAnimationFrame(() => nativePanel.syncBodyViewport());
+    }
+
+    if (changed) {
+        restoreRenderScrollState(root, scrollState);
+        syncActiveChapterTracker();
+    }
+}
+
+async function performChapterPreferenceRefresh() {
+    const response = await sendMessageWithTimeout({ type: "ai:getChapterPreference" }, STATUS_REQUEST_TIMEOUT_MS)
+        .catch(() => null);
+    if (response?.ok !== true && state.chapterPreferenceKnown) return;
+
+    const preference = normalizedChapterPreference(response?.chapterPreference);
+    if (state.chapterPreferenceKnown && preference === state.chapterPreference) return;
+    state.chapterPreference = preference;
+    state.chapterPreferenceKnown = true;
+
+    const videoKey = currentVideoKey;
+    if (!videoKey || videoKey !== watchVideoKey()) return;
+    const displayedSource = DISPLAYED_CHAPTER_SOURCES[state.timestampsSource];
+    if (displayedSource && !chapterSourceOverrideDecision(videoKey) && chapterSourceDecision(videoKey) !== displayedSource) {
+        resetTimestampResultForChapterSourceChange(videoKey);
+    }
+    if (applyPreferredChapters(videoKey)) scheduleNativePanelRefresh();
+    prefetchSharedChapters(videoKey);
+    render();
+    autogenerateAnalysisInBackground();
+}
+
+let chapterPreferenceRequest = null;
+function refreshChapterPreference() {
+    if (chapterPreferenceRequest) return;
+    chapterPreferenceRequest = performChapterPreferenceRefresh()
+        .catch((error) => console.debug("[YouTube chapters] Settings refresh failed", error))
+        .finally(() => { chapterPreferenceRequest = null; });
 }
 
 async function performStatusRefresh() {
-    const previousChapterPreference = normalizedChapterPreference(state.settings.chapterPreference);
     state.statusChecking = true;
     if (!state.statusKnown) {
         state.statusError = "";
@@ -3957,28 +3959,11 @@ async function performStatusRefresh() {
 
     Object.assign(state, statusResult.value);
     state.statusKnown = true;
-    state.settings.chapterPreference = normalizedChapterPreference(state.settings.chapterPreference);
-    syncGeneratedChapterOverrideState();
     if (currentVideoKey && currentVideoKey === watchVideoKey()) {
-        const displayedSource = DISPLAYED_CHAPTER_SOURCES[state.timestampsSource];
-        if (displayedSource && state.settings.chapterPreference !== previousChapterPreference
-            && !chapterSourceOverrideDecision(currentVideoKey) && chapterSourceDecision(currentVideoKey) !== displayedSource) {
-            const { activeTab, userSelectedTab } = state;
-            resetTimestampResultForChapterSourceChange(currentVideoKey);
-            state.activeTab = activeTab;
-            state.userSelectedTab = userSelectedTab;
-        }
         if (applyPreferredChapters(currentVideoKey)) scheduleNativePanelRefresh();
-        if (state.userSelectedTab && state.activeTab === "summary") restoreCachedGenerationText(currentVideoKey, "summary");
+        if (state.selectedSidebarTab === "summary") restoreCachedGenerationText(currentVideoKey, "summary");
         prefetchSharedChapters(currentVideoKey);
     }
-    if (!state.userSelectedTab) {
-        state.activeTab = defaultActiveTab();
-        if (panelHost?.dataset.ytsPlacement === "native" || nativePanel.getMount()) {
-            nativePanel.selectDefaultExtensionTab();
-        }
-    }
-    nativePanel.syncTabs();
     render();
     prefetchTranscript();
     return true;
@@ -3987,6 +3972,7 @@ async function performStatusRefresh() {
 const statusRefreshCoordinator = contentState.createSerialRefreshCoordinator(performStatusRefresh);
 
 async function refreshStatus() {
+    refreshChapterPreference();
     return await statusRefreshCoordinator.request();
 }
 
@@ -4016,9 +4002,9 @@ async function openCompanionApp() {
 }
 
 async function handleTabSelection(kind) {
-    rememberSidebarTab(kind);
-    state.activeTab = kind;
-    state.userSelectedTab = true;
+    if (!selectSidebarTab(kind)) return;
+    nativePanel.clearDismissTimeout();
+    state.nativePanelDismissed = false;
     render();
 
     if (kind === "timestamps") {
@@ -4034,8 +4020,6 @@ function resetTimestampResultForChapterSourceChange(videoKey) {
     generationRequestKeys.delete(`${videoKey}:timestamps`);
     state.autogenerationAttempted.timestamps = false;
     state.generationIDs.timestamps += 1;
-    state.activeTab = "timestamps";
-    state.userSelectedTab = true;
     state.timestampsText = "";
     state.timestampsSource = "";
     state.errors.timestamps = "";
@@ -4064,19 +4048,15 @@ async function switchVideoChapterSource(source = "generated") {
     if (nextSource === "shared" && !sharedChapterLookup.peek(videoKey)) return false;
 
     rememberSidebarSelection(videoKey, "chapter-source", nextSource);
-    rememberSidebarTab("timestamps");
+    selectSidebarTab("timestamps");
 
-    syncGeneratedChapterOverrideState(videoKey);
     resetTimestampResultForChapterSourceChange(videoKey);
     state.nativePanelDismissed = false;
 
-    state.nativeExtensionTab = "timestamps";
-    state.nativeYouTubeTab = "";
     applyPreferredChapters(videoKey);
 
     await ensurePanel();
     if (videoKey !== currentVideoKey || videoKey !== watchVideoKey()) return true;
-    nativePanel.syncTabs();
     render();
     if (chapterSourceOverride(videoKey) === "generated") {
         void maybeGenerateTimestamps();
@@ -4517,12 +4497,18 @@ function buildTimestampHref(seconds) {
 }
 
 function updateVideoURL(seconds) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("t", `${Math.max(0, Math.floor(seconds))}s`);
-    window.history.replaceState(window.history.state, "", url);
+    const previousURL = window.location.href;
+    const timestampURL = buildTimestampHref(seconds);
+    if (timestampURL === previousURL) return;
+
+    window.history.replaceState(window.history.state, "", timestampURL);
+    // A seek changes the shareable URL without navigating to another video.
+    // Leave an already pending navigation for the URL observer to process.
+    if (lastObservedURL === previousURL) lastObservedURL = window.location.href;
 }
 
 function jumpToTime(seconds) {
+    if (!currentVideoKey || getVideoKey() !== currentVideoKey) return;
     const safeSeconds = Math.max(0, Math.floor(seconds));
     const moviePlayer = document.querySelector("#movie_player");
     const video = document.querySelector("video");
@@ -4582,30 +4568,6 @@ function jumpToTime(seconds) {
     window.location.assign(buildTimestampHref(safeSeconds));
 }
 
-function buildPanel() {
-    nativePanel.syncTabs();
-
-    const mount = getPanelMount();
-    if (!mount) {
-        return;
-    }
-
-    panelHost = dedupePanelHosts(panelHost);
-    if (panelHost) {
-        if (!isPanelPlaced(mount)) {
-            placePanelHost(mount);
-        }
-        render();
-        return;
-    }
-
-    panelHost = document.createElement("div");
-    panelHost.id = SIDEBAR_HOST_ID;
-    panelHost.attachShadow({ mode: "open" });
-    placePanelHost(mount);
-    render();
-}
-
 async function reconcilePanel() {
     if (!isWatchPage()) {
         cleanupNonWatchPage();
@@ -4616,7 +4578,6 @@ async function reconcilePanel() {
     let needsRender = false;
     if (currentVideoKey !== nextVideoKey) {
         currentVideoKey = nextVideoKey;
-        beginVideoDiscovery(nextVideoKey);
         initialPlayerResponseCache = {
             videoKey: "",
             response: null,
@@ -4628,6 +4589,7 @@ async function reconcilePanel() {
         resetPanelState();
         restoreSidebarTab(nextVideoKey);
         removePanel({ preserveNativeControls: true });
+        beginVideoDiscovery(nextVideoKey);
         needsRender = true;
     }
 
@@ -4636,18 +4598,19 @@ async function reconcilePanel() {
     if (applyPreferredChapters(nextVideoKey)) {
         needsRender = true;
     }
-    if (state.userSelectedTab && state.activeTab === "summary" && restoreCachedGenerationText(nextVideoKey, "summary")) {
+    if (state.selectedSidebarTab === "summary" && restoreCachedGenerationText(nextVideoKey, "summary")) {
         needsRender = true;
     }
     prefetchSharedChapters(nextVideoKey);
-    nativePanel.syncTabs();
 
-    const mount = getPanelMount();
+    const nativeMount = nativePanel.getMount();
+    const mount = getPanelMount(nativeMount);
+    if (!mount || mount.type !== "native") nativePanel.syncTabs(nativeMount);
     if (!mount) {
         if (
             panelHost?.dataset.ytsPlacement === "native"
             && (
-                !nativePanel.getMount()
+                !nativeMount
                 || !nativePanelContentAvailable(nextVideoKey)
             )
         ) {
@@ -4665,24 +4628,25 @@ async function reconcilePanel() {
         return;
     }
 
-    panelHost = dedupePanelHosts(panelHost);
-
-    if (!panelHost || !panelHost.isConnected) {
-        panelHost = null;
-        buildPanel();
-        autogenerateAnalysisInBackground();
-        return;
+    for (const host of getPanelHosts()) {
+        if (host !== panelHost) host.remove();
+    }
+    if (!panelHost) {
+        panelHost = document.createElement("div");
+        panelHost.id = SIDEBAR_HOST_ID;
+        panelHost.attachShadow({ mode: "open" });
+        needsRender = true;
     }
 
     if (!isPanelPlaced(mount)) {
         placePanelHost(mount);
         needsRender = true;
-    } else if (mount.type === "native") {
-        nativePanel.syncTabs(mount.nativeMount);
     }
 
     if (needsRender) {
-        render();
+        render(mount.nativeMount);
+    } else if (mount.type === "native") {
+        nativePanel.syncTabs(mount.nativeMount);
     }
 
     autogenerateAnalysisInBackground();
@@ -4721,6 +4685,7 @@ function nativePanelMutationAffectsMount(record) {
     const panelSelector = "ytd-engagement-panel-section-list-renderer";
     const insidePanel = Boolean(target.closest?.(panelSelector));
     if (record.type === "attributes") {
+        if (record.attributeName === "target-id") return Boolean(target.matches?.(panelSelector));
         return insidePanel || Boolean(target.querySelector?.(panelSelector));
     }
 
@@ -4764,7 +4729,7 @@ function startNativePanelObserver() {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ["hidden", "visibility"],
+        attributeFilter: ["hidden", "visibility", "target-id"],
     });
 }
 
@@ -4777,17 +4742,23 @@ function stopNativePanelObserver() {
     }
 }
 
-async function handleForegroundRefresh() {
-    if (isWatchPage()) {
-        startNativePanelObserver();
-        refreshStatusInBackground();
-        await ensurePanel();
+function handlePageVisibility() {
+    if (document.hidden || navigationTransition.shouldHoldUI()) return;
+    if (window.location.href !== lastObservedURL) {
+        checkForNavigationURLChange();
         return;
     }
+    if (!isWatchPage()) return;
+    // Safari can defer YouTube's mutations while the page is in the background.
+    scheduleNativePanelRefresh();
+    refreshVisibleProviderStatus();
+}
 
-    if (panelHost || currentVideoKey !== null) {
-        await ensurePanel();
-    }
+function refreshVisibleProviderStatus() {
+    // Returning from Settings can focus Safari without changing page visibility.
+    if (document.hidden || !isWatchPage()) return;
+    if (state.statusChecking) refreshChapterPreference();
+    else refreshStatusInBackground();
 }
 
 function rememberNavigationData(event) {
@@ -4823,10 +4794,8 @@ async function handleNavigationChange(event) {
 
     if (isWatchPage()) {
         startNativePanelObserver();
-        // Restore extension-owned chrome immediately if YouTube has already
-        // replaced the tab row, but let the new shell settle before resetting
-        // and rebuilding the result host for a different video.
-        nativePanel.syncTabs();
+        // A new video's shell gets its own selection during reconciliation.
+        if (!watchToWatchNavigation) nativePanel.syncTabs();
         scheduleNavigationReconciliation(lastObservedURL);
     }
     if (!watchToWatchNavigation) {
@@ -4887,21 +4856,12 @@ async function init() {
     if (isWatchPage()) {
         startNativePanelObserver();
         // Existing sources can resolve while a cloud provider refreshes its sign-in.
-        void sendMessageWithTimeout({ type: "ai:getChapterPreference" }, STATUS_REQUEST_TIMEOUT_MS).then((response) => {
-            if (response?.ok !== true || state.statusKnown) return;
-            state.settings.chapterPreference = normalizedChapterPreference(response.chapterPreference);
-            state.chapterPreferenceKnown = true;
-            scheduleNativePanelRefresh();
-        }).catch(() => {});
+        refreshChapterPreference();
     }
-    window.addEventListener("focus", handleForegroundRefresh);
+    window.addEventListener("focus", refreshVisibleProviderStatus);
     window.addEventListener("resize", () => nativePanel.syncBodyViewport());
     window.addEventListener("popstate", handleNavigationChange);
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) {
-            handleForegroundRefresh();
-        }
-    });
+    document.addEventListener("visibilitychange", handlePageVisibility);
     document.addEventListener("yt-navigate-start", handleNavigationStart);
     document.addEventListener("yt-navigate-finish", handleNavigationChange);
     document.addEventListener("yt-page-data-updated", handlePageDataUpdated);

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.29 (2026-12-23)
+
+- Fix Chapters and Summary clicks being undone when Safari starts the extension more than once on the same YouTube page.
+- Keep the sidebar in place while YouTube updates the panel, preserving scroll position and control focus.
+- Keep the chosen chapter source when seeking or switching Safari tabs, including while generated chapters are running.
+
 ## v1.28 (2026-12-20)
 
 - Remember the selected chapter source and sidebar tab independently for each video in the current Safari tab. Shared, Channel and Generated chapters can be restored alongside Chapters, Summary or Transcript.

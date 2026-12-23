@@ -83,10 +83,11 @@ test("invalid IDs are rejected before a request and old lookups cannot refill a 
 });
 
 // Exercise the production generation gate with simulated page state, not a copy of its logic.
-function requestHarness({ found = false, navigate = false, kind = "timestamps", preference = "preferShared", channel = "unavailable", delayLookup = false, connected = true, override = "", cachedGenerated = false, cachedSummary = false, completeGeneration = false, sessionStorage } = {}) {
+function requestHarness({ found = false, navigate = false, kind = "timestamps", preference = "preferShared", channel = "unavailable", delayLookup = false, connected = true, override = "", cachedGenerated = false, cachedSummary = false, completeGeneration = false, delayGeneration = false, sessionStorage } = {}) {
     const gate = contentSource.slice(contentSource.indexOf("async function requestGeneration(kind)"), contentSource.indexOf("async function generate(kind)"));
-    const sourceSelection = contentSource.slice(contentSource.indexOf("function shouldGenerateChaptersInsteadOfNative("), contentSource.indexOf("function getYTCfg("));
+    const sourceSelection = contentSource.slice(contentSource.indexOf("function chapterGenerationSurfaceAvailable("), contentSource.indexOf("function getYTCfg("));
     const footer = contentSource.slice(contentSource.indexOf("function chapterSourceSwitch("), contentSource.indexOf("function renderResultCaption("));
+    const preferenceRefresh = contentSource.slice(contentSource.indexOf("async function performChapterPreferenceRefresh("), contentSource.indexOf("let chapterPreferenceRequest"));
     const statusRefresh = contentSource.slice(contentSource.indexOf("async function performStatusRefresh("), contentSource.indexOf("const statusRefreshCoordinator ="));
     const sourceOverride = contentSource.slice(contentSource.indexOf("function normalizedChapterSourceOverride("), contentSource.indexOf("function nativeChapterDetection("));
     const cachePrefix = contentSource.slice(contentSource.indexOf("function videoGenerationCachePrefix("), contentSource.indexOf("function protectedVideoSessionKeys("));
@@ -95,10 +96,15 @@ function requestHarness({ found = false, navigate = false, kind = "timestamps", 
     const calls = [];
     const state = {
         isLoading: {}, errors: {}, debug: {}, generationDurationsMs: {}, generationEngineLabels: {},
-        activeTab: "timestamps", timestampsText: "", statusKnown: true, settings: { chapterPreference: preference },
+        selectedSidebarTab: "", timestampsText: "", statusKnown: true,
+        chapterPreferenceKnown: true, chapterPreference: preference, settings: {},
     };
     let currentVideoKey = videoKey;
     let updatedPreference = preference;
+    let reportedPreference = preference;
+    let generationStarted;
+    const started = new Promise((resolve) => { generationStarted = resolve; });
+    let finishGeneration;
     let finishLookup;
     const lookup = makeLookup(async () => {
         calls.push("lookup");
@@ -123,15 +129,19 @@ function requestHarness({ found = false, navigate = false, kind = "timestamps", 
         sharedChapterLookup: lookup, sharedChapterRequests: new Map(), scheduleNativePanelRefresh: () => {},
         contentState: {
             requestStatusWithRetry: async () => ({ response: { ok: true } }),
-            reduceStatusState: () => ({ applied: true, value: { settings: { chapterPreference: updatedPreference } } }),
+            reduceStatusState: () => ({ applied: true, value: { settings: { chapterPreference: reportedPreference } } }),
         },
+        sendMessageWithTimeout: async ({ type }) => {
+            assert.equal(type, "ai:getChapterPreference");
+            return { ok: true, chapterPreference: updatedPreference };
+        },
+        autogenerateAnalysisInBackground() {},
         sleep: async () => {}, STATUS_REQUEST_MAX_ATTEMPTS: 1, STATUS_REQUEST_RETRY_DELAY_MS: 0,
-        nativePanel: { syncTabs() {}, getMount: () => null }, prefetchTranscript() {},
+        STATUS_REQUEST_TIMEOUT_MS: 100,
+        nativePanel: { syncTabs() {}, getMount: () => null, cancelTranscriptRestore() {}, restoreTranscriptOnMount() {}, clearDismissTimeout() {} }, prefetchTranscript() {},
         resetTimestampResultForChapterSourceChange: () => {
             state.timestampsSource = "";
             state.timestampsText = "";
-            state.activeTab = "timestamps";
-            state.userSelectedTab = true;
         },
         render: () => {}, maybeGenerateSummary: async () => {},
         restoreCachedGenerationText: (_key, tab) => {
@@ -147,27 +157,40 @@ function requestHarness({ found = false, navigate = false, kind = "timestamps", 
         generationRequestDeduplicator: { isActive: () => false, run: async (_, task) => task() },
         generate: async () => {
             calls.push("generate");
-            if (completeGeneration) {
+            if (delayGeneration) {
+                state.isLoading.timestamps = true;
+                generationStarted();
+                await new Promise((resolve) => { finishGeneration = resolve; });
+                state.isLoading.timestamps = false;
+            }
+            if (completeGeneration || delayGeneration) {
                 state.timestampsSource = "generated";
                 state.timestampsText = "00:00 Generated";
             }
         },
     });
     const sourceIDs = contentSource.match(/^const DISPLAYED_CHAPTER_SOURCES = .*;$/m)[0];
-    vm.runInContext([sourceIDs, sourceOverride, cachePrefix, sourceSelection, gate, statusRefresh, footer, selectTab, switchSource].join("\n"), context);
+    vm.runInContext([sourceIDs, sourceOverride, cachePrefix, sourceSelection, gate, preferenceRefresh, statusRefresh, footer, selectTab, switchSource].join("\n"), context);
     return {
         calls, state, run: () => context.requestGeneration(kind),
         selectTab: (tab) => context.handleTabSelection(tab),
         switchSource: (source) => context.switchVideoChapterSource(source),
-        selectTranscript: () => context.rememberSidebarTab("transcript"),
+        selectTranscript: () => context.selectSidebarTab("transcript"),
         restoreTab: (key = videoKey) => context.restoreSidebarTab(key),
         applyChapterSource: () => context.applyPreferredChapters(videoKey),
         finishLookup: () => finishLookup(found ? response() : { ok: true, found: false }),
         setChannel: (status) => { channel = status; },
         updatePreference: (value) => {
             updatedPreference = value;
+            return context.performChapterPreferenceRefresh();
+        },
+        statusReportsPreference: (value) => {
+            reportedPreference = value;
             return context.performStatusRefresh();
         },
+        setHidden: (hidden) => { context.document.hidden = hidden; },
+        generationStarted: started,
+        finishGeneration: () => finishGeneration(),
         discoverExisting: () => context.prefetchSharedChapters(videoKey),
         footer: () => context.chapterSourceSwitch("timestamps"),
         reportGenerationFailure: () => context.beginGeneratedChapterFallback(videoKey, "timestamps"),
@@ -299,17 +322,16 @@ test("all chapter sources and sidebar tab selections restore independently", asy
 
             const restored = requestHarness({ ...options, cachedSummary: true, preference: source === "native" ? "preferShared" : "preferChannel" });
             restored.restoreTab("abcdefghijk");
-            assert.equal(restored.state.userSelectedTab, undefined);
-            assert.equal(restored.state.pendingTranscriptTabRestore, undefined);
+            assert.equal(restored.state.selectedSidebarTab, "");
             restored.restoreTab();
-            if (tab === "transcript") assert.equal(restored.state.pendingTranscriptTabRestore, true);
-            else assert.equal(restored.state.nativeExtensionTab, tab);
+            assert.equal(restored.state.selectedSidebarTab, tab);
 
             await restored.updatePreference(source === "native" ? "preferShared" : "preferChannel");
+            await restored.statusReportsPreference("alwaysGenerate");
             await restored.discoverExisting();
             assert.equal(restored.state.timestampsSource, displayed);
             if (tab === "summary") {
-                assert.equal(restored.state.activeTab, "summary");
+                assert.equal(restored.state.selectedSidebarTab, "summary");
                 assert.equal(restored.state.summaryText, "Cached summary");
             }
             assert.ok(!restored.calls.includes("generate"));
@@ -373,14 +395,48 @@ test("switching the saved preference updates the automatic result without leavin
     const page = requestHarness({ found: true, channel: "available" });
     await page.run();
     assert.equal(page.state.timestampsSource, "sharedChapters");
-    page.state.activeTab = "summary";
-    page.state.userSelectedTab = true;
+    await page.selectTab("summary");
     await page.updatePreference("preferChannel");
     assert.equal(page.state.timestampsSource, "youtubeChapters");
-    assert.equal(page.state.activeTab, "summary");
+    assert.equal(page.state.selectedSidebarTab, "summary");
+    await page.statusReportsPreference("preferShared");
+    assert.equal(page.state.timestampsSource, "youtubeChapters");
     await page.updatePreference("preferShared");
     assert.equal(page.state.timestampsSource, "sharedChapters");
     assert.deepEqual(page.calls, ["lookup"]);
+});
+
+test("tab and settings refreshes keep an explicit Generated choice while its job is running and after it finishes", async () => {
+    const page = requestHarness({
+        preference: "preferChannel",
+        channel: "available",
+        found: true,
+        delayGeneration: true,
+    });
+    await page.updatePreference("preferChannel");
+    page.applyChapterSource();
+    assert.equal(page.state.timestampsSource, "youtubeChapters");
+
+    await page.switchSource("generated");
+    await page.generationStarted;
+    page.setHidden(true);
+    await page.statusReportsPreference("alwaysGenerate");
+    page.setHidden(false);
+    await page.updatePreference("preferShared");
+    await page.statusReportsPreference("preferChannel");
+    await page.discoverExisting();
+
+    assert.equal(page.state.chapterPreference, "preferShared");
+    assert.equal(page.state.isLoading.timestamps, true);
+    assert.equal(page.state.timestampsText, "");
+    assert.equal(page.state.selectedSidebarTab, "timestamps");
+
+    page.finishGeneration();
+    await Promise.resolve();
+    await page.statusReportsPreference("preferChannel");
+    assert.equal(page.state.timestampsSource, "generated");
+    assert.equal(page.state.timestampsText, "00:00 Generated");
+    assert.equal(page.calls.filter((call) => call === "generate").length, 1);
 });
 
 test("a lookup miss allows normal generation, while summaries skip shared chapter lookup", async () => {
@@ -400,8 +456,8 @@ test("navigation during a shared chapter check cannot launch a request for the n
 
 test("existing chapter discovery and shared results display without a connected provider", () => {
     const source = fs.readFileSync(path.resolve(__dirname, "../../YouTube Timestamps and Summaries Extension/Resources/content.js"), "utf8");
-    const renderer = source.slice(source.indexOf("function renderActiveContent()"), source.indexOf("function captureRenderScrollState("));
-    const state = { activeTab: "timestamps", timestampsText: "", statusKnown: true };
+    const renderer = source.slice(source.indexOf("function renderActiveContent(tab)"), source.indexOf("function captureRenderScrollState("));
+    const state = { selectedSidebarTab: "", timestampsText: "", statusKnown: true };
     let pending = true;
     const context = vm.createContext({ state,
         isTimestampChapterDiscoveryPending: () => pending,
@@ -412,10 +468,10 @@ test("existing chapter discovery and shared results display without a connected 
         renderTimestampsResult: () => state.timestampsText,
     });
     vm.runInContext(renderer + "\nthis.render = renderActiveContent;", context);
-    assert.equal(context.render(), "checking existing chapters");
+    assert.equal(context.render("timestamps"), "checking existing chapters");
     pending = false;
     state.timestampsText = "00:00 Shared intro\n01:00 Shared topic";
-    assert.equal(context.render(), state.timestampsText);
+    assert.equal(context.render("timestamps"), state.timestampsText);
     state.timestampsText = "";
-    assert.equal(context.render(), "connect provider");
+    assert.equal(context.render("timestamps"), "connect provider");
 });

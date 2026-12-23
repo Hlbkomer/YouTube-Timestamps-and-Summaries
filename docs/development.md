@@ -1,6 +1,6 @@
 # Development
 
-See the [documentation index](README.md) and [1.28 release record](release-1.28-readiness.md). Use signed Debug for routine development.
+See the [documentation index](README.md) and [1.29 release record](release-1.29-readiness.md). Use signed Debug for routine development.
 
 ## Build and run
 
@@ -43,7 +43,8 @@ During video navigation, the content script preserves the outgoing panel until t
 - [Shared chapter library and bot publishing](shared-chapters.md)
 - [Grok OAuth, callback recovery and generation](grok-integration.md)
 - [Apple Intelligence summaries by macOS version](macos27-summary.md)
-- [Release 1.28 validation record](release-1.28-readiness.md)
+- [Release 1.29 validation record](release-1.29-readiness.md)
+- [Published 1.28 validation record](release-1.28-readiness.md)
 - [Published 1.27 validation record](release-1.27-readiness.md)
 - [Published 1.26 validation record](release-1.26-readiness.md)
 - [Published 1.25 validation record](release-1.25-readiness.md)

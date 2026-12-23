@@ -43,12 +43,9 @@ Primary files:
 Key `content.js` state:
 
 - `state.timestampsSource`: distinguishes `generated`, `youtubeChapters` and `sharedChapters` chapter text.
-- `state.activeTab`: extension result kind, still `timestamps` or `summary` internally.
-- `state.nativeExtensionTab`: currently selected extension-owned native tab.
-- `state.nativeYouTubeTab`: currently selected YouTube-owned tab such as `transcript` or `timeline`.
+- `state.selectedSidebarTab`: active user choice. An empty choice uses the video and provider defaults. Both layouts derive the selected view from this field.
 - `state.nativePanelDismissed`: latches an explicit native close across observer/reconciliation passes; only an explicit reopen path clears it.
-- `state.userSelectedTab`: prevents automatic default selection from overriding a person's tab choice.
-- `state.nativeChaptersOverridden`: marks the current video session as using generated chapters instead of YouTube native chapters.
+- `state.chapterPreference`: companion-app source order, loaded independently of provider status.
 - `sidebarSelectionByVideoKey`: stores each video's explicit chapter source and selected sidebar tab in the current Safari tab session.
 - `transcriptCache`: completed transcript results by video ID.
 - `transcriptRequestCache`: one in-flight transcript request by video ID.
@@ -131,7 +128,7 @@ Keep these invariants together:
 - Finalize closure on the next event-loop turn by hiding the integrated parent shell the extension made visible and marking the local lifecycle `closed`.
 - Apply that finalization when Close originates from the parent Chapters/Summary shell or from a Transcript/Timeline sibling surface; otherwise closing Transcript can reveal a second panel underneath.
 - Keep `state.nativePanelDismissed` latched through mutation-observer reconciliation. A still-visible frame during Close is not a reopen.
-- Route the description-level `Show transcript` command through the integrated Transcript chip when available. Reset the close latch for that explicit reopen, but preserve extension ownership until YouTube processes the native chip click on the next turn.
+- Route the description-level `Show transcript` command through the integrated Transcript chip when available. Record the choice and reset the close latch immediately. Update the panel after YouTube processes the click.
 - Do not add polling, repeated synthetic clicks, or YouTube-private chip-class mutations to this lifecycle. The symmetric open/close boundary plus the existing observer is sufficient.
 
 The automated regression tests cover direct Close from Chapters, Close from a reopened Transcript sibling, and three repeated Close -> `Show transcript` -> Close cycles. The manual release matrix repeats the same sequence in Safari because YouTube's private state cannot be reproduced completely by DOM mocks.
@@ -175,9 +172,9 @@ The content script identifies YouTube's parent `In this video` engagement panel 
 
 Important implementation points in `content.js`:
 
-- `nativePanel.getMount()` finds the native parent panel, direct `#content` child, and native tab list.
+- `nativePanel.getMount()` finds the native parent panel, direct `#content` child, and native tab list. Keep the mounted shell while it is visible and still qualifies. If it is gone or hidden, choose another usable shell.
 - Parent recognition is positive rather than shape-only: accept the exact `In this video` title, or a target-less tab row with recognized Transcript/Chapters/Timeline semantics. Never accept an arbitrary target-less panel merely because it contains two buttons; YouTube's structured Description panel can briefly expose similar markup.
-- `nativePanel.open()` makes the existing native panel visible, chooses the default extension/native tab when appropriate, and respects a person's explicit close.
+- `nativePanel.open()` makes the existing native panel visible, resumes a pending Transcript selection, and respects a person's explicit close.
 - Close uses a three-phase local lifecycle (`idle`, `closing`, `closed`) alongside `state.nativePanelDismissed`. A stable window capture listener observes the native Close click without cancelling it. On the next event-loop turn, after YouTube's handler has run, it hides the extension-opened parent shell and marks the lifecycle closed. The same route recognizes Close on Transcript/Timeline sibling surfaces, so closing a reopened native surface cannot reveal the integrated shell underneath. A later explicit reopen resets the latch.
 - `nativePanel.syncTabs()` keeps extension-owned chips ordered and synced with YouTube-owned chips.
 - `getPanelMount()` prefers the native panel and falls back to the old sidebar target only when native mounting is unavailable.
@@ -185,6 +182,12 @@ Important implementation points in `content.js`:
 - A separate five-second placement window covers ordinary shell replacement and short pre-roll transitions. If the native shell still does not exist, a confirmed transcript releases the standalone sidebar; pending or unavailable transcripts keep it unmounted. Chapter-source detection may continue independently for up to 30 seconds.
 
 Once the host has been placed natively for the current video, transient native-panel lookup failures do not immediately move it back to the standalone sidebar. This avoids flicker when YouTube briefly rebuilds the panel during `Timeline` or `Transcript` tab switches.
+
+### Watch-page controller lifetime
+
+Each watch/live document has one sidebar controller. Before installing listeners or scheduling work, `content.js` dispatches a cancelable DOM event. An active controller cancels the event, including when Safari injects into a different script world. A full reload or a separately opened Safari tab gets its own document and controller.
+
+A single rendered host ID can coexist with multiple script instances. The startup check protects controller ownership. The per-node listener guards protect event wiring when YouTube replaces a control. See the [Safari input investigation and code history](history/safari-sidebar-input-2026-12-23.md).
 
 ### Watch-to-watch SPA navigation
 
@@ -194,7 +197,7 @@ The navigation lifecycle is:
 
 1. `yt-navigate-start` opens a bounded transition window but never removes tabs, resets results, or caches response/chapter data. YouTube fires it while the outgoing page is still visible and may still attach the previous video's response; an empty destination URL is therefore treated as ambiguous. Shorts retain their explicit full-navigation handling without first dismantling the visible watch UI.
 2. While that transition window is active, the URL fallback and native-panel observer do not reconcile the outgoing shell. This prevents two competing early resets while YouTube is still replacing the destination DOM.
-3. `yt-navigate-finish` closes the transition window, records the current URL, caches its destination-validated page response, restarts the scoped observer if necessary, and schedules bounded follow-up reconciliations. A watch-to-watch change restores extension tab chrome immediately but defers the destructive per-video result reset to the replacement-panel mutation or first bounded reconciliation; committed non-video destinations clean up normally at this point.
+3. `yt-navigate-finish` closes the transition window, records the current URL, caches its destination-validated page response, restarts the scoped observer if necessary, and schedules bounded follow-up reconciliations. A watch-to-watch change mounts the destination sidebar during reconciliation. Committed non-video destinations clean up at this point.
 4. `yt-page-data-updated` refreshes the per-video SPA response cache when YouTube publishes the new data separately from the finish event.
 5. A 500 ms URL-only check calls the same reconciliation path if Safari misses a YouTube event. It performs no DOM scan or render while the URL is unchanged and waits up to three seconds for an in-progress navigation's normal finish event before taking over.
 6. `reconcilePanel()` detects the new video key, resets visible result/loading/tab state, preserves caches keyed to other videos, starts a new chapter-discovery window, removes the old host, and mounts a fresh host into the new native panel or fallback location.
@@ -295,13 +298,12 @@ The Chapters footer cycles through the available sources for the current video i
 
 Important implementation points:
 
-- the companion app persists the shared `GenerationSettings.chapterPreference`
+- the companion app persists the shared `GenerationSettings.chapterPreference`. The lightweight `ai:getChapterPreference` reply is the source of the default order. A slower provider reply cannot replace it
 - the content script keeps explicit source and tab choices independently in Safari tab session storage. Reviving a video in that tab can restore both choices
 - `switchVideoChapterSource()` applies the override directly; no runtime-message relay is involved
-- `applyPreferredChapters()` applies eligible existing sources in the order set in the companion app
-- `state.nativeChaptersOverridden` lets `native-panel.js` reflect the override in tab visibility
+- `applyPreferredChapters()` resolves the explicit footer choice first. Only the automatic selection follows changes to the default order in Settings
 - `chapter-state.js` owns the 30-second native-discovery grace and monotonic status merge
-- the native panel hides YouTube's native `Chapters` or `Key moments` chip whenever the compact extension `Chapters` tab presents imported or replacement rows
+- the integrated panel has one Chapters tab for all three sources. If YouTube recreates its native Chapters chip and a click reaches it, the click selects the compact view with the current source
 - existing timestamp generation, transcript fetching, caching and active-row highlighting are reused
 - the generated footer does not render a YouTube-source action when the active video has no extracted native chapter rows
 
@@ -314,16 +316,18 @@ The extension injects tab wrappers into YouTube's native tab list.
 Important implementation points:
 
 - `extensionTabKinds()` returns extension-owned tab kinds.
-- The saved Chapters or Summary tab is restored when revisiting a video. A saved Transcript selection uses YouTube's native Transcript control once that control is available. Internal transcript fetch clicks do not replace the saved tab.
+- A single sidebar selection records the last user choice for the current video. The Safari tab's session storage restores that choice when the video is revisited or reloaded. Chapter source is saved separately.
+- A saved Transcript selection opens the native Transcript control once, when the control is available and the page is visible. Transcript fetches can use an already open panel without changing the saved selection.
+- `visibilitychange` schedules a single reconciliation on return. A stable mount receives native controls and visibility updates without replacing the rendered results. If YouTube replaces the panel, reconciliation moves the existing host beside the new content container. Window focus checks settings and provider status.
 - `nativeTabWrapper()` creates extension-owned native-looking chips.
 - `reorderTabs()` keeps a stable order across YouTube tab layouts.
-- `attachNativeOwnedTabListener()` observes native tab clicks without preventing them, then restores the extension host after YouTube has handled the click.
-- `syncContentVisibility()` marks the native content container while an extension tab is active. A scoped stylesheet also suppresses expanded YouTube-owned sibling panels without rewriting their visibility state, then removes those markers for a YouTube-owned tab.
+- `attachNativeOwnedTabListener()` records a trusted native click immediately and lets YouTube handle it. The deferred repaint reads the latest selection, including any newer click.
+- The extension host mounts beside YouTube's content container inside the panel shell. YouTube can disable pointer input inside its own content without affecting extension rows. When an extension tab is active, `syncContentVisibility()` hides YouTube's content and its separate Transcript, Timeline, and Chapters surfaces. The host's hidden state has an explicit display rule for Transcript.
 - `handlePagePanelCloseClick()` recognizes the parent and Transcript/Timeline sibling Close controls at the stable window boundary. It preserves YouTube's event, then `dismissIntegratedPanel()` finalizes hiding the extension-opened parent shell on the next event-loop turn and keeps reconciliation latched closed.
-- `handlePageTranscriptOpenClick()` recognizes the video-description transcript action at the stable window capture boundary. When an integrated Transcript chip exists, it cancels only that separate page command, reopens the existing shell if necessary, and clicks the real native chip. It deliberately preserves the current extension ownership during that click, exactly like a direct in-panel selection; the existing native-tab listener hands ownership to YouTube on the next event-loop turn after YouTube finishes its transition. If no integrated mount/chip exists, YouTube receives the original command unchanged.
+- `handlePageTranscriptOpenClick()` recognizes the trusted video-description transcript action at the stable window capture boundary. When an integrated Transcript chip exists, it cancels that separate page command, reopens the existing shell if needed, and clicks the native chip. If no integrated mount/chip exists, YouTube receives the original command.
 - Extension-owned clicks are routed by `page-controls.js` at the stable page boundary instead of depending on listeners attached only to replaceable YouTube nodes.
 - When Chapters or Summary becomes active, `syncNativeOwnedTabSelectionAppearance()` clears stale native `aria-selected`/`aria-pressed` values and applies a visually inactive marker to the wrapper. Marker CSS reaches the nested `.ytChipShapeChip` and its paint pseudo-elements, so a delayed YouTube rerender cannot make Transcript or Timeline look selected alongside the active extension tab.
-- The extension deliberately does not mutate YouTube's `ytChipShapeSelected`/`ytChipShapeActive`/`ytChipShapeInactive` classes. Keeping YouTube's internal chip state intact lets a second Transcript or Timeline selection repaint normally. When a native tab is clicked again, the marker is removed and ARIA selection is restored from `state.nativeYouTubeTab` while YouTube resumes responsibility for its own chip classes.
+- YouTube retains control of its chip classes. When a native tab is selected, the extension removes its inactive marker and updates ARIA from the current sidebar selection.
 
 The injected tabs are not real YouTube renderer objects. They are DOM elements that match the native chip behavior closely enough for the current desktop watch page.
 
@@ -365,7 +369,7 @@ Important implementation points:
 - `prefetchTranscript()` starts passive transcript fetching when generation can use it.
 - `prefetchTranscriptForCopy()` starts the shared transcript fetch when the native `Transcript` tab is active.
 
-Passive prefetch does not click open YouTube UI. Generation and explicit copy flows may use stronger fallbacks, including the native transcript panel, when needed.
+Copy prefetch uses the transcript rows already loaded by the native view or fetches the data directly. Generation can also use the existing native Transcript control if the direct sources fail.
 
 The native header copy button is injected beside YouTube's close control. It copies:
 
@@ -384,7 +388,7 @@ Clipboard behavior is shared by the native header control and standalone sidebar
 - failed writes render an explicit error instead of failing silently
 - a successful write changes the copy icon to a green checkmark with a short pulse, then restores the copy icon after 1.4 seconds
 
-Native header hosts, buttons, tab lists, and close controls are tracked with per-script `WeakSet` instances. DOM marker attributes are useful for discovery and styling but are not proof that a listener still exists: Safari can reload the script while YouTube preserves the marked DOM node.
+Native header actions, tab lists and the extension's shadow roots use per-controller `WeakSet` instances to wire each node once. DOM marker attributes identify rendered elements. Event listeners belong to the controller that wired them.
 
 ## Sizing And Scrolling
 
@@ -394,16 +398,17 @@ Important implementation points:
 
 - `syncBodyViewport()` calculates a stable body height.
 - The height is capped by YouTube's native panel bottom and the browser viewport.
-- `.native-body` owns scrolling for generated `Chapters` and `Summary`.
+- `.native-body` owns scrolling for `Chapters` and `Summary`.
+- Moving an existing host within the same shell can reset its scroll position in WebKit. Reconciliation checks the host's parent and leaves it in place when YouTube inserts neighboring elements.
 - The old `max-height`-only behavior was avoided because it let short tabs shrink and long tabs grow, causing visible panel jumps.
 
 This keeps `Summary` scrollable without letting text get clipped below the visible native panel.
 
 ## Timeline And Native Tab Switching
 
-YouTube's `Timeline` and `Transcript` can rebuild engagement-panel surfaces. The extension observes native tab-row clicks without intercepting them, then clears its own selected tab on the next event-loop turn. YouTube remains responsible for switching its native in-panel surfaces and receives every native Close click. The extension then finalizes hiding the parent shell it opened, because YouTube cannot close a shell its private state already regards as closed. A scoped mutation observer replaces delayed polling and keeps the fallback sidebar from appearing during transient native-panel rebuilds.
+YouTube's `Timeline` and `Transcript` can rebuild engagement-panel surfaces. YouTube receives its native tab and Close clicks. The extension records tab choices synchronously and updates presentation after the native click. For Close, it also hides the shell it made visible. A scoped mutation observer keeps the fallback sidebar from appearing during transient native-panel rebuilds.
 
-The page-level `Show transcript` control is not the same command as the Transcript chip. Live DOM inspection showed that it expands `PAmodern_transcript_view` while the target-less `In this video` shell remains separately hidden. Allowing both paths to run let reconciliation force the old Chapters shell visible above the new transcript panel. The page control is therefore routed once through the real integrated Transcript chip. The adapter must not clear extension ownership before that native click: doing so changes YouTube's transition ordering and can leave the integrated shell underneath the transcript surface, making one Close reveal the other. The normal next-turn native-tab handoff preserves one visible engagement-panel owner.
+The page-level `Show transcript` control opens `PAmodern_transcript_view` separately. When the integrated Transcript chip is available, the trusted page action uses that chip so the sidebar retains the integrated tab row. The visible handoff follows the native click.
 
 After the round trip from Transcript or Timeline back to Chapters/Summary, only the extension tab may look selected. Native selected styling is suppressed for as long as extension content owns the panel body.
 
@@ -416,12 +421,12 @@ The tab row combines two independent state owners:
 
 The handoff must preserve both owners' state instead of trying to make YouTube's private chip classes the extension's state model:
 
-1. When Transcript or Timeline is clicked, the capture listener observes the click but does not prevent it. The extension waits until the next event-loop turn so YouTube can process its own control first, then clears `state.nativeExtensionTab`, records the native kind in `state.nativeYouTubeTab`, removes the temporary visual marker, and restores native ARIA selection.
+1. When Transcript or Timeline is clicked, the capture listener records the choice and lets YouTube process the click. On the next event-loop turn, the visual marker and native ARIA reflect the latest selection.
 2. When Chapters or Summary is clicked, the extension selects its own tab and applies `data-yts-native-owned-tab-visually-inactive` to each YouTube-owned tab wrapper. It temporarily changes stale native `aria-selected` and `aria-pressed` values to `false` while extension content is visible.
 3. The marker's scoped CSS clears the wrapper/button/tab-role paint layers and their pseudo-elements, then paints the exact nested `.ytChipShapeChip` once. This is necessary because changing only the outer button or ARIA state does not remove every version of YouTube's selected background, while painting multiple translucent layers makes the chip visibly darker.
 4. The extension must leave YouTube's `ytChipShapeSelected`, `ytChipShapeActive`, and `ytChipShapeInactive` classes untouched. Returning to Transcript or Timeline removes the marker and exposes YouTube's retained native selection state, so the native button paints correctly on the second and every later round trip.
 
-The marker exists only while `state.nativeExtensionTab` is non-empty. Native ARIA restoration is applied to both the button and its tab wrapper using `state.nativeYouTubeTab`. This same path handles Transcript and Timeline; Timeline may show a different sibling engagement panel, but it does not get a separate selection-state implementation.
+The marker exists while an extension tab is active. The native button and its wrapper use the same sidebar selection to render their ARIA state.
 
 Two previous partial fixes explain why every part of this contract matters:
 
@@ -441,6 +446,7 @@ Important implementation points:
 - CSS bolds the active chapter row
 - a lightweight video event tracker listens to `timeupdate`, seeking events, metadata load, and play
 - the tracker updates DOM attributes without re-rendering the panel
+- a chapter click seeks within the current video and updates the shareable timestamp without rerunning sidebar navigation
 
 The imported list is highlighted only inside the extension view; YouTube's player scrubber is not modified.
 
@@ -496,6 +502,7 @@ When changing this area, test:
 - generated `Summary` copy button
 - green copied-checkmark confirmation and automatic reset
 - copy failure produces visible feedback instead of a silent no-op
+- reload a watch page and repeatedly click Chapters, Summary and Transcript. Switch to another Safari tab, return, and repeat. Each click should take effect once and the selected view should remain visible after YouTube updates the panel
 - first-click response after YouTube rebuilds the native chip row or header
 - repeated rapid switching does not lose Summary/Chapters/Copy clicks
 - Transcript -> Chapters -> Transcript repeated at least three times; exactly one tab looks selected, the content matches it, and button/wrapper ARIA matches the visible owner on every cycle
@@ -507,8 +514,9 @@ When changing this area, test:
 - inactive Chapters, Summary, Transcript, and Timeline fills match with the cursor away in both light and dark themes
 - generating `Chapters…` or `Summary…` keeps the same inactive or selected colors it had before generation began
 - native inactive styling has no doubled wrapper/button/chip paint layer, including after Transcript/Timeline -> Chapters/Summary handoff
-- scrolling long summaries
+- scroll long Chapters and Summary results while the video is playing. Check that the view does not snap back and a click on a visible row still seeks
 - switching repeatedly between `Chapters`, `Summary`, `Transcript`, and `Timeline`
+- choose different sidebar tabs in two Safari tabs and switch between them. Check that the selected tab, chapter source, and scroll position persist in each tab
 - load on Chapters, press Close once without visiting Transcript first, and confirm the panel closes without reconciliation reopening it
 - use the video-description `Show transcript` action to reopen, close again from Transcript, and confirm the panel closes while Chapters/Summary remain available on the next reopen
 - repeat Close -> `Show transcript` -> Close at least three times and confirm every Close works and no underlying or duplicate panel is revealed

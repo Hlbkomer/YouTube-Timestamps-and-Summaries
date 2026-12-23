@@ -2,7 +2,7 @@
 
 This project can be distributed outside the Mac App Store as a signed and notarized macOS app.
 
-The current release is **1.28 (build 14)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.28-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
+The current release is **1.29 (build 15)**. Its package, notarization, GitHub and website evidence is recorded in [the release record](docs/release-1.29-readiness.md). App Store publication remains separate. Deploy new download labels and the site release variable after the matching package is public.
 
 The same sandboxed build is used for Developer ID and App Store distribution. Optional Grok access uses an explicit browser OAuth sign-in; it does not bundle or register a helper.
 
@@ -119,7 +119,7 @@ When notarization is enabled, a successful script exit guarantees that the ticke
 After a tested candidate is approved, committed, verified and its tag is pushed, publish it with the matching public title and prepared notes. When the candidate updates website version links, publish the matching package before pushing the main-branch website changes. For example:
 
 ```bash
-VERSION="1.28"
+VERSION="1.29"
 gh release create "v$VERSION" \
   build/release/artifacts/Timestamps-and-Summaries-for-YT.zip \
   --title "$VERSION" \
@@ -164,6 +164,7 @@ Before attaching a release build:
 - confirm all three companion-app chapter settings set the default source and the Chapters footer cycles through available sources in the same order, including cached generated chapters
 - confirm chapter generation starts with an available transcript and unknown video duration, and rejects out-of-range timestamps when duration is known
 - confirm Chapters, Summary, and Transcript keep correct content, pressed state, and inactive color through repeated tab switching; Timeline stays hidden
+- repeat sidebar clicks and scrolling after reloading the same video and after switching Safari browser tabs. Confirm the selected view, chapter source and scroll position survive the next panel update. Follow the [native panel regression checklist](docs/native-panel-integration.md#regression-checklist)
 - from Chapters, press the native Close control without visiting Transcript first and confirm the panel stays closed; reopen with the video-description `Show transcript`, close again, and repeat the Close -> reopen -> Close cycle at least three times while confirming Chapters/Summary remain in the one integrated panel
 - while Chapters is visible, press the video-description `Show transcript` action and confirm it selects Transcript without scrolling to, stacking, or later revealing a second transcript-only panel
 - confirm chapter/summary/transcript copy controls respond on the first click and show the success animation
